@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { paint } from './paint.js';
 
-const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, side: THREE.DoubleSide });
 const UP = new THREE.Vector3(0, 1, 0);
 
 function random(seed) {
@@ -172,10 +171,10 @@ function vase({ kind, height: h = 0.2, seed, stems = 7, colors = [0], glaze }) {
 export function buildPlants(items) {
   const group = new THREE.Group();
   for (const item of items) {
+    const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, side: THREE.DoubleSide });
     const mesh = new THREE.Mesh(mergeGeometries(item.model === 'vase' ? vase(item) : potted(item)), material);
     mesh.position.set(...item.at);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
+    mesh.userData.room = item.room;
     group.add(mesh);
   }
   return group;
