@@ -17,9 +17,13 @@
     <main id="intro">
       <h1>Cozy Home</h1>
       <p>A 70 m² apartment, one person and a white cat.</p>
-      <label id="height-row" for="height">Eye height <output id="height-value" for="height"></output></label>
+      <label class="row" for="height">Eye height <output id="height-value" for="height"></output></label>
       <input id="height" type="range" step="0.05" />
-      <button id="enter" type="button">Come in</button>
+      <label class="row" for="quality">Graphics
+        <select id="quality"><option value="high">High</option><option value="low">Light</option></select>
+      </label>
+      <p id="loading">Preparing the apartment <progress id="progress" max="1" value="0"></progress></p>
+      <button id="enter" type="button" disabled>Come in</button>
       <p class="help desktop"><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> to walk, mouse to look, wheel to change eye height, hold <kbd>Shift</kbd> to go faster, <kbd>Esc</kbd> to stop</p>
       <p class="help touch">Drag on the left half to walk, swipe on the right half to look</p>
     </main>
