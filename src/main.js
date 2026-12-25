@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { Apartment, Probes, loadAssets } from './apartment.js';
+import { Sound } from './audio.js';
+import { Cat } from './cat.js';
 import { Controls } from './controls.js';
 import { Environment } from './environment.js';
 import { CURTAINS, EYE, LAUNDRY, PLANTS, START, colliders, roomAt } from './layout.js';
@@ -22,6 +24,7 @@ camera.rotation.order = 'YXZ';
 const rects = colliders();
 const controls = new Controls(canvas, $('stick'), START, rects);
 const lighting = new Lighting();
+const sound = new Sound();
 
 // Resolution follows the measured frame rate.
 const maxRatio = Math.min(devicePixelRatio, quality === 'high' ? 1.75 : 1.25);
@@ -104,6 +107,7 @@ function setActive(active) {
 
 $('enter').addEventListener('click', async () => {
   setActive(true);
+  sound.start();
   if (touch) return;
   try {
     await canvas.requestPointerLock();
@@ -126,7 +130,10 @@ $('quality').addEventListener('change', (e) => {
 });
 
 async function start() {
-  const assets = await loadAssets(renderer, quality, (p) => { if ($('progress')) $('progress').value = p; });
+  const [assets, cat] = await Promise.all([
+    loadAssets(renderer, quality, (p) => { if ($('progress')) $('progress').value = p; }),
+    Cat.load(quality),
+  ]);
   const apartment = new Apartment(assets, quality);
   scene.add(apartment.root);
 
@@ -143,8 +150,11 @@ async function start() {
   const mirrors = quality === 'high' ? buildMirrors(apartment) : { objects: [], update() {} };
   if (mirrors.objects.length) scene.add(...mirrors.objects);
 
+  cat.settle(apartment);
+  scene.add(cat.root);
+
   const probes = new Probes(renderer, scene, apartment, quality === 'high' ? 128 : 64);
-  probes.hidden.push(...mirrors.objects, environment.rain);
+  probes.hidden.push(cat.root, ...mirrors.objects, environment.rain);
   lighting.apply();
   environment.update(lighting.state, 0);
   apartment.updateGlow(lighting);
@@ -153,6 +163,12 @@ async function start() {
     probes.refresh('living');
     while (probes.step());
   }
+
+  const ray = new THREE.Raycaster();
+  controls.onTap = (x, y) => {
+    ray.setFromCamera(new THREE.Vector2((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2), camera);
+    if ((cat.hit(ray.ray) ?? 9) < 4) cat.call();
+  };
 
   let last = performance.now();
   let exposure = 0;
@@ -187,13 +203,18 @@ async function start() {
     renderer.toneMappingExposure = exposure;
     mirrors.update(room?.id);
 
+    const { x, y, z } = camera.position;
+    const still = Math.hypot(controls.velocity.x, controls.velocity.z) < 0.2;
+    cat.update(dt, { visitor: { x, y, z, still }, hour: lighting.hour, laser: null, dark: lighting.state.dark, probes, sound });
+    sound.listen(x, y, z, controls.yaw);
+
     const name = room?.name ?? roomName;
     if (name !== roomName) $('room').textContent = roomName = name;
     renderer.render(scene, camera);
     if (real < 0.5) govern(real);
   });
 
-  const app = { apartment, camera, controls, curtains, environment, lamps: LAMP_GROUPS, lightDirty: false, lighting, probes, renderer, scene };
+  const app = { apartment, camera, cat, controls, curtains, environment, lamps: LAMP_GROUPS, lightDirty: false, lighting, probes, renderer, scene };
   if (import.meta.env.DEV) window.house = app;
   $('loading').hidden = true;
   $('enter').disabled = false;

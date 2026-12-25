@@ -24,6 +24,7 @@ export class Controls {
     this.keys = new Set();
     this.stickInput = [0, 0];
     this.pointers = new Map();
+    this.onTap = null; // called with screen coordinates
 
     addEventListener('keydown', (e) => {
       if (!this.active || !(e.code in KEYS || e.code.startsWith('Shift'))) return;
@@ -53,10 +54,11 @@ export class Controls {
 
   onDown(e) {
     if (!this.active) return;
-    this.canvas.setPointerCapture(e.pointerId);
+    // Capturing is neither possible nor needed while the pointer is locked.
+    if (document.pointerLockElement !== this.canvas) this.canvas.setPointerCapture(e.pointerId);
     const stickTaken = [...this.pointers.values()].some((p) => p.role === 'stick');
     const role = e.pointerType !== 'mouse' && e.clientX < innerWidth / 2 && !stickTaken ? 'stick' : 'look';
-    this.pointers.set(e.pointerId, { role, x: e.clientX, y: e.clientY });
+    this.pointers.set(e.pointerId, { role, x: e.clientX, y: e.clientY, tap: { x: e.clientX, y: e.clientY, time: performance.now() } });
     if (role === 'stick') {
       this.stick.style.left = `${e.clientX}px`;
       this.stick.style.top = `${e.clientY}px`;
@@ -87,6 +89,12 @@ export class Controls {
   }
 
   onUp(e) {
+    const tap = this.pointers.get(e.pointerId)?.tap;
+    if (tap && e.type === 'pointerup' && this.active && performance.now() - tap.time < 350 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 12) {
+      // With a locked pointer the aim is the middle of the screen.
+      if (document.pointerLockElement === this.canvas) this.onTap?.(innerWidth / 2, innerHeight / 2);
+      else this.onTap?.(e.clientX, e.clientY);
+    }
     if (this.pointers.get(e.pointerId)?.role === 'stick') {
       this.stickInput = [0, 0];
       this.stick.hidden = true;

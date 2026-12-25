@@ -92,8 +92,9 @@ export function patchBaked(material, maps) {
 
 // Moving or generated objects: light from the room probe plus an optional sun term.
 export function patchProbe(material, sun = 0) {
+  const amount = (material.userData.sun = { value: sun });
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms, { uSunAmount: { value: sun } });
+    Object.assign(shader.uniforms, uniforms, { uSunAmount: amount });
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <lightmap_pars_fragment>', `#include <lightmap_pars_fragment>
         uniform float uSunAmount; uniform vec3 uSunDir, uSunColor;`)
