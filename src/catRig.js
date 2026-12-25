@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
+import { growHair } from './fur.js';
 import { patchProbe } from './lighting.js';
 
 // Cat space: z forward, y up, x to the cat's left. All rest rotations are identity.
@@ -72,7 +73,7 @@ const orient = (out, yaw, pitch, roll = 0) => {
 const noise = (t, k) => Math.sin(t * 1.3 + k) * 0.5 + Math.sin(t * 2.17 + k * 2.3) * 0.3 + Math.sin(t * 0.61 + k * 5.1) * 0.2;
 
 export class CatRig {
-  constructor(gltf, { shells = 0, anisotropy = 4 } = {}) {
+  constructor(gltf, { hairs = 16000, anisotropy = 4 } = {}) {
     this.root = new THREE.Group();
     this.root.name = 'cat';
     this.model = gltf.scene;
@@ -90,11 +91,11 @@ export class CatRig {
     this.pupil = 0.3;
     this.moving = 0;
     this.earTwitch = [0, 0];
-    this.dress(shells, anisotropy);
+    this.dress(hairs, anisotropy);
     this.buildShadow();
   }
 
-  dress(shells, anisotropy) {
+  dress(hairs, anisotropy) {
     const make = (color, roughness, extra = {}) => {
       const m = patchProbe(new THREE.MeshStandardMaterial({ color, roughness, ...extra }), 0);
       this.materials.push(m);
@@ -113,7 +114,7 @@ export class CatRig {
     };
     skin.customProgramCacheKey = () => 'skin';
     const looks = {
-      nose: make(0xd98f88, 0.45), mouth: make(0x5b3b38, 0.8), rim: make(0x4a3834, 0.6), lash: make(0x4a3834, 0.8), lid: make(0xf1ece4, 0.85), whiskers: make(0xffffff, 0.5), eye: this.eyeMaterial(anisotropy),
+      nose: make(0xd58b84, 0.5), mouth: make(0xa0756e, 0.8), rim: make(0x6d4f49, 0.5), lash: make(0x4a3834, 0.8), lid: make(0xf1ece4, 0.85), whiskers: make(0xffffff, 0.5), eye: this.eyeMaterial(anisotropy),
     };
     this.rim = looks.rim;
     const skins = [];
@@ -124,51 +125,10 @@ export class CatRig {
       o.material = key ? looks[key] : skin;
       if (!key) skins.push(o);
     });
-    this.fur = [];
-    if (!shells) return;
-    const data = new Uint8Array(256 * 256 * 4);
-    let seed = 5;
-    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    for (let i = 0; i < 256 * 256; i++) data.set([rnd() * 255, rnd() * 255, 0, 255], i * 4);
-    const strands = new THREE.DataTexture(data, 256, 256);
-    strands.wrapS = strands.wrapT = THREE.RepeatWrapping;
-    strands.magFilter = THREE.LinearFilter;
-    strands.minFilter = THREE.LinearMipmapLinearFilter;
-    strands.generateMipmaps = true;
-    strands.anisotropy = anisotropy;
-    strands.needsUpdate = true;
     for (const body of skins) {
-      for (let k = 1; k <= shells; k++) {
-        const h = k / shells;
-        const m = patchProbe(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 }), 0);
-        const base = m.onBeforeCompile;
-        m.onBeforeCompile = (shader, renderer) => {
-          base(shader, renderer);
-          Object.assign(shader.uniforms, { uShell: { value: h }, uStrands: { value: strands } });
-          shader.vertexShader = shader.vertexShader
-            .replace('#include <common>', '#include <common>\nattribute vec2 uv1; uniform float uShell; varying vec2 vFur; varying float vHair;')
-            .replace('#include <begin_vertex>', `#include <begin_vertex>
-              float hair = uv1.x * 1.25;
-              vFur = uv; vHair = hair;
-              // Hair leans backwards and down towards its tip.
-              transformed += (normal * uShell + vec3(0.0, -0.45, -0.55) * uShell * uShell) * 0.0085 * hair;`);
-          shader.fragmentShader = shader.fragmentShader
-            .replace('#include <common>', '#include <common>\nuniform float uShell; uniform sampler2D uStrands; varying vec2 vFur; varying float vHair;')
-            .replace('#include <color_fragment>', `#include <color_fragment>
-              float strand = texture2D(uStrands, vFur * 0.42).r;
-              float clump = texture2D(uStrands, vFur * 0.11).g;
-              if (vHair < 0.12 || strand * 0.75 + clump * 0.35 < uShell * 0.92 + 0.1) discard;
-              diffuseColor.a = 1.0;
-              diffuseColor.rgb *= 0.8 + 0.2 * uShell;`);
-        };
-        m.customProgramCacheKey = () => 'fur';
-        this.materials.push(m);
-        const shell = new THREE.SkinnedMesh(body.geometry, m);
-        shell.bind(body.skeleton, body.bindMatrix);
-        shell.frustumCulled = false;
-        body.parent.add(shell);
-        this.fur.push(shell);
-      }
+      const hair = growHair(body, hairs, hairs > 30000 ? 0.00021 : 0.0004);
+      this.materials.push(hair.material);
+      body.parent.add(hair);
     }
   }
 
@@ -192,29 +152,44 @@ export class CatRig {
     const c = 128;
     g.fillStyle = '#2a211c';
     g.fillRect(0, 0, 256, 256);
-    const iris = g.createRadialGradient(c, c, 12, c, c, 108);
-    iris.addColorStop(0, '#d9c65a');
-    iris.addColorStop(0.45, '#a9b84e');
-    iris.addColorStop(0.85, '#6f9150');
-    iris.addColorStop(1, '#3a4a2c');
+    const iris = g.createRadialGradient(c, c, 20, c, c, 112);
+    iris.addColorStop(0, '#c4b26a');
+    iris.addColorStop(0.4, '#a3a566');
+    iris.addColorStop(0.75, '#74886a');
+    iris.addColorStop(0.92, '#4d5f3f');
+    iris.addColorStop(1, '#23261c');
     g.fillStyle = iris;
     g.beginPath();
-    g.arc(c, c, 108, 0, 7);
+    g.arc(c, c, 112, 0, 7);
     g.fill();
-    g.globalAlpha = 0.16;
-    for (let i = 0; i < 90; i++) {
-      const a = (i / 90) * Math.PI * 2;
-      g.strokeStyle = i % 2 ? '#f0e69a' : '#41562f';
+    // Fine fibers of uneven length and tone.
+    let seed = 3;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < 420; i++) {
+      const a = rnd() * Math.PI * 2;
+      const r0 = 24 + rnd() * 40;
+      const r1 = r0 + 14 + rnd() * 42;
+      g.globalAlpha = 0.05 + rnd() * 0.2;
+      g.strokeStyle = rnd() < 0.5 ? '#efe6b0' : '#3c4a2a';
+      g.lineWidth = 0.6 + rnd() * 1.2;
       g.beginPath();
-      g.moveTo(c + Math.cos(a) * 26, c + Math.sin(a) * 26);
-      g.lineTo(c + Math.cos(a + 0.05) * 100, c + Math.sin(a + 0.05) * 100);
+      g.moveTo(c + Math.cos(a) * r0, c + Math.sin(a) * r0);
+      g.lineTo(c + Math.cos(a + 0.06 * (rnd() - 0.5)) * r1, c + Math.sin(a + 0.06 * (rnd() - 0.5)) * r1);
       g.stroke();
     }
     g.globalAlpha = 1;
+    g.filter = 'blur(1.6px)';
     g.fillStyle = '#060505';
     g.beginPath();
-    g.ellipse(c, c, 9 + open * 58, 60 + open * 14, 0, 0, 7);
+    g.ellipse(c, c, 15 + open * 52, 62 + open * 12, 0, 0, 7);
     g.fill();
+    g.filter = 'none';
+    // Shadow under the upper lid.
+    const lid = g.createLinearGradient(0, 40, 0, 130);
+    lid.addColorStop(0, 'rgba(10,8,6,0.75)');
+    lid.addColorStop(1, 'rgba(10,8,6,0)');
+    g.fillStyle = lid;
+    g.fillRect(0, 0, 256, 130);
     this.eyeMap.needsUpdate = true;
   }
 
@@ -281,15 +256,15 @@ export class CatRig {
     if (this.blink < -0.16) this.blink = 2 + Math.random() * 5;
     const shut = Math.max(p.lid, this.blink < 0 ? 1 - Math.abs(this.blink + 0.08) / 0.08 : 0);
     this.rim.visible = shut < 0.96;
-    this.rim.color.set(0x4a3834).lerp(LID, THREE.MathUtils.smoothstep(shut, 0.6, 1));
-    for (const s of ['L', 'R']) this.bones[`lid${s}`].quaternion.setFromAxisAngle(X, -(1 - shut) * 118 * RAD);
+    this.rim.color.set(0x7a5a53).lerp(LID, THREE.MathUtils.smoothstep(shut, 0.25, 0.65));
+    for (const s of ['L', 'R']) this.bones[`lid${s}`].quaternion.setFromAxisAngle(X, -(1 - shut) * 134 * RAD);
     for (let i = 0; i < 2; i++) {
       this.earTwitch[i] = Math.max(0, this.earTwitch[i] - dt * 4);
       if (Math.random() < dt * 0.12) this.earTwitch[i] = 1;
       const side = i ? -1 : 1;
       this.bones[i ? 'earR' : 'earL'].quaternion.setFromEuler(new THREE.Euler(-p.ear * 0.5, side * (p.ear * 0.4 + this.earTwitch[i] * 0.5), -side * p.ear * 0.35));
     }
-    const wide = laser ? 0.95 : 0.12 + 0.75 * Math.min(1, dark);
+    const wide = laser ? 0.95 : 0.42 + 0.5 * Math.min(1, dark);
     this.pupil += (wide - this.pupil) * (1 - Math.exp(-dt * 3));
     if (Math.abs(this.pupil - this.drawn) > 0.04) this.drawEye(this.pupil);
 

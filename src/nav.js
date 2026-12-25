@@ -1,10 +1,9 @@
-// Grid path finding for the cat over the floor plan.
+// Grid path finding over the floor plan, for the cat and the guided tour.
 const CELL = 0.05;
 const NX = 201;
 const NZ = 141;
 
 export const CAT_RADIUS = 0.14;
-const COMFORT = 0.22;
 
 const gap = (x, z, rects) => {
   let best = 9;
@@ -18,7 +17,8 @@ const gap = (x, z, rects) => {
 };
 
 export class Nav {
-  constructor(rects) {
+  constructor(rects, radius = CAT_RADIUS) {
+    this.radius = radius;
     this.base = rects;
     this.extra = new Map();
     this.clear = new Float32Array(NX * NZ);
@@ -52,7 +52,7 @@ export class Nav {
     return (c[k] * (1 - a) + c[k + 1] * a) * (1 - b) + (c[k + NX] * (1 - a) + c[k + NX + 1] * a) * b;
   }
 
-  nearest(x, z, limit = 0.5, radius = CAT_RADIUS) {
+  nearest(x, z, limit = 0.5, radius = this.radius) {
     const ci = Math.round(x / CELL);
     const cj = Math.round(z / CELL);
     const span = Math.ceil(limit / CELL);
@@ -135,8 +135,8 @@ export class Nav {
         if (a < 0 || b < 0 || a >= NX || b >= NZ) continue;
         const n = b * NX + a;
         const free = this.clear[n];
-        if (free < CAT_RADIUS) continue;
-        const tight = Math.max(0, (0.3 - free) / 0.16);
+        if (free < this.radius) continue;
+        const tight = Math.max(0, (this.radius + 0.16 - free) / 0.16);
         const g = cost[c] + Math.hypot(di, dj) * (1 + 3 * tight * tight);
         if (g < cost[n]) {
           cost[n] = g;
@@ -162,7 +162,7 @@ export class Nav {
       for (let m = k + 1; m < cells.length; m++) {
         room = Math.min(room, this.clear[cells[m]]);
         const b = at(cells[m]);
-        if (this.sees(a.x, a.z, b.x, b.z, Math.min(COMFORT, room - 0.004))) next = m;
+        if (this.sees(a.x, a.z, b.x, b.z, Math.min(this.radius + 0.08, room - 0.004))) next = m;
         else if (m - next > 12) break;
       }
       points.push(at(cells[next]));
@@ -177,7 +177,7 @@ export class Nav {
       const cut = Math.min(0.14, la * 0.45, lc * 0.45);
       const p = { x: b.x + ((a.x - b.x) / la) * cut, z: b.z + ((a.z - b.z) / la) * cut };
       const q = { x: b.x + ((c.x - b.x) / lc) * cut, z: b.z + ((c.z - b.z) / lc) * cut };
-      if (cut > 0.02 && this.sees(p.x, p.z, q.x, q.z, 0.125)) {
+      if (cut > 0.02 && this.sees(p.x, p.z, q.x, q.z, this.radius - 0.015)) {
         for (const t of [0, 0.25, 0.5, 0.75, 1]) {
           const u = 1 - t;
           out.push({ x: u * u * p.x + 2 * u * t * b.x + t * t * q.x, z: u * u * p.z + 2 * u * t * b.z + t * t * q.z });

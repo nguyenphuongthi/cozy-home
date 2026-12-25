@@ -1,4 +1,3 @@
-// All sounds are synthesized, so there are no audio files to load.
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 export class Sound {
@@ -24,7 +23,8 @@ export class Sound {
     this.noise = c.createBuffer(1, length, c.sampleRate);
     const data = this.noise.getChannelData(0);
     for (let i = 0; i < length; i++) data[i] = Math.random() * 2 - 1;
-    this.purrGain = this.buildPurr();
+    this.loadVoices();
+    this.buildRain();
   }
 
   mute(on) {
@@ -119,89 +119,32 @@ export class Sound {
     o.stop(t + attack + decay + 0.05);
   }
 
-  // Voice with a moving pitch and two moving mouth resonances.
-  voice(position, { time, pitch, mouth, gain = 0.5, trill = 0 }) {
-    if (!this.context) return;
-    const c = this.context;
-    const t = c.currentTime + 0.01;
-    const out = c.createGain();
-    out.gain.setValueAtTime(0, t);
-    out.gain.linearRampToValueAtTime(gain, t + time * 0.16);
-    out.gain.setValueAtTime(gain, t + time * 0.5);
-    out.gain.exponentialRampToValueAtTime(0.001, t + time);
-    out.connect(this.at(position));
-    const curve = (param, points, scale = 1) => points.forEach(([at, v], i) => {
-      if (i) param.linearRampToValueAtTime(v * scale, t + at * time);
-      else param.setValueAtTime(v * scale, t);
-    });
-    const sources = ['sawtooth', 'triangle'].map((type) => {
-      const o = c.createOscillator();
-      o.type = type;
-      curve(o.frequency, pitch);
-      return o;
-    });
-    for (const [scale, q, level] of [[1, 5, 1], [2.3, 7, 0.45], [3.6, 9, 0.16]]) {
-      const f = c.createBiquadFilter();
-      f.type = 'bandpass';
-      f.Q.value = q;
-      curve(f.frequency, mouth, scale);
-      const g = c.createGain();
-      g.gain.value = level;
-      for (const o of sources) o.connect(f);
-      f.connect(g).connect(out);
-    }
-    if (trill) {
-      const lfo = c.createOscillator();
-      lfo.frequency.value = trill;
-      const depth = c.createGain();
-      depth.gain.value = gain * 0.45;
-      lfo.connect(depth).connect(out.gain);
-      sources.push(lfo);
-    }
-    for (const o of sources) {
-      o.start(t);
-      o.stop(t + time + 0.05);
-    }
+  // Recorded meows (public domain, Wikimedia Commons); everything else is synthesized.
+  async loadVoices() {
+    this.voices = [];
+    await Promise.all([0, 1, 2, 3].map(async (i) => {
+      try {
+        const file = await fetch(`${import.meta.env.BASE_URL}sound/meow-${i}.wav`);
+        this.voices[i] = await this.context.decodeAudioData(await file.arrayBuffer());
+      } catch {
+        // The cat stays quiet when a clip cannot be loaded.
+      }
+    }));
   }
 
-  meow(position) {
-    const k = 0.92 + Math.random() * 0.2;
-    this.voice(position, {
-      time: 0.55 + Math.random() * 0.3,
-      pitch: [[0, 480 * k], [0.25, 720 * k], [0.6, 640 * k], [1, 400 * k]],
-      mouth: [[0, 520], [0.35, 1250], [0.65, 1050], [1, 480]],
-    });
-  }
-
-  chirp(position) {
-    this.voice(position, { time: 0.26, pitch: [[0, 520], [1, 860]], mouth: [[0, 700], [1, 1300]], gain: 0.3, trill: 27 });
-  }
-
-  buildPurr() {
-    const c = this.context;
-    const s = this.noiseSource(true);
-    const low = c.createBiquadFilter();
-    low.type = 'lowpass';
-    low.frequency.value = 260;
-    const pulse = c.createGain();
-    pulse.gain.value = 0.5;
-    const lfo = c.createOscillator();
-    lfo.type = 'sawtooth';
-    lfo.frequency.value = 25;
-    const depth = c.createGain();
-    depth.gain.value = 0.5;
-    lfo.connect(depth).connect(pulse.gain);
-    const out = this.at({ x: 0, y: 0, z: 0 }, 0);
-    s.connect(low).connect(pulse).connect(out);
+  meow(position, { clip = Math.floor(Math.random() * 4), rate = 1.02 + Math.random() * 0.1, gain = 0.6 } = {}) {
+    const buffer = this.voices?.[clip];
+    if (!buffer) return;
+    const s = this.context.createBufferSource();
+    s.buffer = buffer;
+    s.playbackRate.value = rate;
+    s.connect(this.at(position, gain));
     s.start();
-    lfo.start();
-    return out;
   }
 
-  purr(position, level) {
-    if (!this.context) return;
-    this.purrGain.gain.setTargetAtTime(level * 1.1, this.context.currentTime, 0.4);
-    this.move(this.purrGain.panner, position);
+  // A short, soft hello.
+  chirp(position) {
+    this.meow(position, { clip: 2, rate: 1.16, gain: 0.45 });
   }
 
   land(position) {
@@ -210,5 +153,96 @@ export class Sound {
 
   crunch(position) {
     this.burst(position, { frequency: 2400 + Math.random() * 1400, q: 2, gain: 0.07, decay: 0.035 });
+  }
+
+  buildRain() {
+    const c = this.context;
+    this.rainTone = c.createBiquadFilter();
+    this.rainTone.type = 'lowpass';
+    this.rainTone.frequency.value = 900;
+    this.rainGain = c.createGain();
+    this.rainGain.gain.value = 0;
+    const s = this.noiseSource(true);
+    s.connect(this.rainTone).connect(this.rainGain).connect(this.master);
+    s.start();
+  }
+
+  // Muffled behind closed glass, full outside.
+  rain(amount, openness) {
+    if (!this.context) return;
+    const t = this.context.currentTime;
+    this.rainGain.gain.setTargetAtTime(amount * (0.05 + 0.13 * openness), t, 0.3);
+    this.rainTone.frequency.setTargetAtTime(700 + 5200 * openness, t, 0.3);
+    if (amount > 0.4 && Math.random() < amount * 0.05) {
+      this.burst(null, { frequency: 1800 + Math.random() * 2600, q: 6, gain: 0.02 + 0.03 * openness, decay: 0.03 });
+    }
+  }
+
+  step(floor, fast) {
+    const gain = fast ? 0.17 : 0.11;
+    const spec = { wood: [170, 0.07, 900], tile: [260, 0.045, 2600], deck: [130, 0.09, 700] }[floor] ?? [170, 0.07, 900];
+    this.burst(null, { frequency: spec[0] * (0.9 + Math.random() * 0.2), type: 'lowpass', gain: gain * 1.7, decay: spec[1] });
+    this.burst(null, { frequency: spec[2], q: 0.8, gain: gain * 0.13, decay: 0.03, delay: 0.012 });
+  }
+
+  click(position) {
+    this.burst(position, { frequency: 2900, q: 3, gain: 0.35, decay: 0.018 });
+    this.burst(position, { frequency: 1500, q: 3, gain: 0.2, decay: 0.02, delay: 0.035 });
+  }
+
+  door(position, open) {
+    this.burst(position, { frequency: 420, q: 1.5, gain: 0.12, attack: 0.15, decay: 0.45, sweep: open ? 1.6 : 0.6 });
+    this.burst(position, { frequency: 190, type: 'lowpass', gain: open ? 0.25 : 0.7, decay: 0.12, delay: open ? 0 : 0.6 });
+  }
+
+  slide(position) {
+    this.burst(position, { frequency: 700, q: 0.9, gain: 0.16, attack: 0.2, decay: 0.45, sweep: 0.7 });
+  }
+
+  cloth(position) {
+    this.burst(position, { frequency: 3200, q: 0.7, gain: 0.08, attack: 0.25, decay: 0.7, sweep: 0.6 });
+  }
+
+  fridge(position, open) {
+    this.burst(position, { frequency: open ? 340 : 160, type: 'lowpass', gain: 0.55, decay: 0.14 });
+    if (open) this.tone(position, { frequency: 116, gain: 0.05, attack: 0.3, decay: 2.4 });
+  }
+
+  // Rattle of dry food.
+  pour(position) {
+    for (let i = 0; i < 26; i++) this.burst(position, { frequency: 1500 + Math.random() * 2500, q: 3, gain: 0.12, decay: 0.03, delay: i * 0.035 + Math.random() * 0.02 });
+  }
+
+  coffee(position) {
+    this.burst(position, { frequency: 260, q: 2, gain: 0.3, attack: 0.2, decay: 2.2 });
+    this.burst(position, { frequency: 5200, q: 0.8, gain: 0.07, attack: 0.5, decay: 2.6, delay: 0.5 });
+  }
+
+  shutter() {
+    this.burst(null, { frequency: 3400, q: 1.5, gain: 0.35, decay: 0.03 });
+    this.burst(null, { frequency: 2100, q: 1.5, gain: 0.3, decay: 0.04, delay: 0.09 });
+  }
+
+  found(last) {
+    const notes = last ? [523, 659, 784, 1047, 1319] : [659, 988];
+    notes.forEach((f, i) => this.tone(null, { frequency: f, type: 'triangle', gain: 0.16, decay: 0.5, delay: i * 0.11 }));
+  }
+
+  // Low hum that runs while a machine is on.
+  hum(name, position, on) {
+    if (!this.context) return;
+    this.hums ??= {};
+    if (!this.hums[name]) {
+      if (!on) return;
+      const f = this.context.createBiquadFilter();
+      f.type = 'lowpass';
+      f.frequency.value = 190;
+      const s = this.noiseSource(true);
+      const out = this.at(position, 0);
+      s.connect(f).connect(out);
+      s.start();
+      this.hums[name] = out;
+    }
+    this.hums[name].gain.setTargetAtTime(on ? 0.7 : 0, this.context.currentTime, 0.5);
   }
 }

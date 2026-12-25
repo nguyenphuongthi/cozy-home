@@ -93,3 +93,10 @@ test('a closed door blocks the way but never traps the logic', () => {
     assert.notEqual(roomAt(cat.x, cat.z)?.id, 'master');
   }
 });
+
+test('a click between two frames still makes it meow', () => {
+  const cat = new CatBrain(make(), { random: generator(5) });
+  cat.call();
+  cat.update(1 / 30, {});
+  assert.ok(cat.events.includes('meow'));
+});
