@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <title>Cozy Home</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="scene" aria-label="3D apartment"></canvas>
+    <div id="room" aria-live="polite" hidden></div>
+    <button id="menu" type="button" hidden>Settings</button>
+    <div id="dot" hidden></div>
+    <div id="stick" hidden><div id="knob"></div></div>
+
+    <main id="intro">
+      <h1>Cozy Home</h1>
+      <p>A 70 m² apartment, one person and a white cat.</p>
+      <label id="height-row" for="height">Eye height <output id="height-value" for="height"></output></label>
+      <input id="height" type="range" step="0.05" />
+      <button id="enter" type="button">Come in</button>
+      <p class="help desktop"><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> to walk, mouse to look, wheel to change eye height, hold <kbd>Shift</kbd> to go faster, <kbd>Esc</kbd> to stop</p>
+      <p class="help touch">Drag on the left half to walk, swipe on the right half to look</p>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
