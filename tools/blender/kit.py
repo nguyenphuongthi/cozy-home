@@ -1,5 +1,7 @@
 """Modeling helpers. Everything uses layout space: x right, y up, z toward the entrance."""
+import json
 import math
+import os
 from contextlib import contextmanager
 
 import bmesh
@@ -75,6 +77,8 @@ def finish(bm, mat, name='mesh', smooth=40, grain=None, uv=None):
 
 
 PARTS = {}
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'prints.json')) as _fh:
+    PRINTS = json.load(_fh)
 
 
 def project(bm, layer, grain):
@@ -235,6 +239,34 @@ def sheet(fn, nu, nv, mat, name='sheet', thickness=0.0, smooth=80):
         bmesh.ops.solidify(bm, geom=bm.faces[:], thickness=thickness)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     return finish(bm, mat, name, smooth=smooth)
+
+
+def printed(name, fn, nu=1, nv=1):
+    """A surface fn(u, v) carrying one cell of the print texture; v runs from top to bottom."""
+    x0, y0, x1, y1 = PRINTS['cells'][name]
+    bm = bmesh.new()
+    layer = bm.loops.layers.uv.new('UVMap')
+    grid = [[bm.verts.new(fn(i / nu, j / nv)) for j in range(nv + 1)] for i in range(nu + 1)]
+    for i in range(nu):
+        for j in range(nv):
+            corners = ((i, j), (i, j + 1), (i + 1, j + 1), (i + 1, j))
+            face = bm.faces.new([grid[a][b] for a, b in corners])
+            for loop, (a, b) in zip(face.loops, corners):
+                loop[layer].uv = (x0 + (x1 - x0) * a / nu, 1 - (y0 + (y1 - y0) * b / nv))
+    return finish(bm, 'prints', 'print', smooth=80, uv=True)
+
+
+def wrap(name, r, y, turn=0, span=150, seg=14):
+    """A label around a cylinder at the local origin, readable from local +z turned by turn degrees."""
+    def at_angle(u, v):
+        a = math.radians(turn + (u - 0.5) * span)
+        return (math.sin(a) * r, y[1] + (y[0] - y[1]) * v, math.cos(a) * r)
+    return printed(name, at_angle, seg, 1)
+
+
+def poster(name, x, y, z=0.0):
+    """A flat print facing local +z."""
+    return printed(name, lambda u, v: (x[0] + (x[1] - x[0]) * u, y[1] + (y[0] - y[1]) * v, z))
 
 
 def text(body, size, mat, depth=0.0004):

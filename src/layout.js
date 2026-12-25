@@ -15,7 +15,7 @@ export const ROOMS = [
   { id: 'balcony', name: 'Balcony', x: [3.8, 7], z: [0, 1.2], floor: 'deck' },
   { id: 'living', name: 'Living room', x: [3.8, 7], z: [1.2, 7], floor: 'wood' },
   { id: 'storage', name: 'Storage room', x: [7, 10], z: [0, 4], floor: 'wood' },
-  { id: 'kitchen', name: 'Kitchen and dining', x: [7, 10], z: [4, 7], floor: 'wood' },
+  { id: 'kitchen', name: 'Kitchen and dining', x: [7, 10], z: [4, 7], floor: 'tile' },
 ];
 
 const IN = 0.1; // inner walls, centered on the grid line
@@ -85,13 +85,12 @@ export const FURNITURE = [
   f('Cat tree', 'living', [6.47, 6.92], [1.4, 1.84], 1.4),
   f('House plant', 'living', [3.87, 4.25], [3.52, 3.92], 1.0),
   f('Floor lamp', 'living', [6.56, 6.93], [3.86, 4.2], 1.4),
-  f('Shoe cabinet', 'living', [3.85, 4.2], [5.95, 6.95], 0.95),
-  f('Bag hooks', 'living', [3.85, 3.9], [6.05, 6.85], 0, { y: [1.65, 1.75], solid: false }),
+  f('Shoe cabinet', 'living', [3.85, 4.2], [5.95, 6.95], HEIGHT),
   // Kitchen
   f('Kitchen counter, right', 'kitchen', [9.4, 10], [4.9, 7], 0.88),
   f('Kitchen counter, bottom', 'kitchen', [7.75, 9.4], [6.4, 7], 0.88),
-  f('Wall cabinets', 'kitchen', [7.75, 9.65], [6.65, 7], 0, { y: [1.5, 2.3] }),
-  f('Fridge', 'kitchen', [7.08, 7.7], [6.35, 7], 1.8),
+  f('Wall cabinets', 'kitchen', [7.75, 9.65], [6.65, 7], 0, { y: [1.5, HEIGHT] }),
+  f('Fridge', 'kitchen', [7.03, 7.75], [6.35, 7], HEIGHT),
   f('Coffee machine', 'kitchen', [9.6, 9.9], [5.0, 5.25], 0, { y: [0.88, 1.22] }),
   f('Dining table', 'kitchen', [7.15, 7.85], [4.08, 4.78], 0.68),
   f('Left dining chair', 'kitchen', [6.7, 7.13], [4.22, 4.65], 0.85),
@@ -101,7 +100,7 @@ export const FURNITURE = [
   f('Single bed', 'storage', [9, 10], [0.05, 2.05], 0.45),
   f('Tall cabinet', 'storage', [7.05, 7.65], [0.1, 2.1], HEIGHT),
   f('Shelf', 'storage', [7.05, 7.45], [2.3, 3.7], 1.8),
-  f('Labeled boxes', 'storage', [9.45, 9.98], [2.2, 2.9], 0.8),
+  f('Dresser', 'storage', [9.5, 10], [2.18, 2.92], 0.77),
   f('Suitcase', 'storage', [9.5, 9.95], [3.0, 3.28], 0.68),
   // Balcony
   f('Lounge chair', 'balcony', [6.1, 6.85], [0.1, 0.85], 0.75),
@@ -111,22 +110,22 @@ export const FURNITURE = [
 
 // Flowering pots and vases; 'at' is the base center.
 export const PLANTS = [
-  { model: 'pot', room: 'balcony', kind: 'tulip', color: 0, seed: 1, pot: 0xf0e9dc, at: [3.96, 0.28, 0.32] },
-  { model: 'pot', room: 'balcony', kind: 'rose', color: 0, seed: 2, pot: 0xc0714e, at: [3.96, 0.28, 0.74] },
-  { model: 'pot', room: 'balcony', kind: 'daisy', color: 0, seed: 3, pot: 0x8a9468, at: [4.17, 0.12, 0.22], radius: 0.06 },
-  { model: 'pot', room: 'balcony', kind: 'rose', color: 1, seed: 4, pot: 0xf0e9dc, at: [4.17, 0.12, 0.53], radius: 0.06 },
-  { model: 'pot', room: 'balcony', kind: 'tulip', color: 1, seed: 5, pot: 0xc0714e, at: [4.17, 0.12, 0.84], radius: 0.06 },
-  { model: 'vase', room: 'living', kind: 'tulip', colors: [0, 2], seed: 6, height: 0.21, stems: 9, glaze: [0xf5efe4, 0xe4dac8], at: [5.4, 0.4, 2.85] },
-  { model: 'vase', room: 'kitchen', kind: 'rose', colors: [1, 2, 0], seed: 7, height: 0.2, stems: 8, glaze: [0x98a274, 0x6f7a4c], at: [7.5, 0.68, 4.4] },
-  { model: 'vase', room: 'master', kind: 'daisy', colors: [0], seed: 8, height: 0.14, stems: 9, glaze: [0xd08e6a, 0xb8694a], at: [0.2, 0.5, 1.98] },
+  { model: 'pot', room: 'balcony', kind: 'tulip', color: 0, seed: 1, pot: 0xf7f5f0, at: [3.96, 0.28, 0.32] },
+  { model: 'pot', room: 'balcony', kind: 'rose', color: 0, seed: 2, pot: 0xe3a48e, at: [3.96, 0.28, 0.74] },
+  { model: 'pot', room: 'balcony', kind: 'daisy', color: 0, seed: 3, pot: 0xa8b897, at: [4.17, 0.12, 0.22], radius: 0.06 },
+  { model: 'pot', room: 'balcony', kind: 'rose', color: 1, seed: 4, pot: 0xf7f5f0, at: [4.17, 0.12, 0.53], radius: 0.06 },
+  { model: 'pot', room: 'balcony', kind: 'tulip', color: 1, seed: 5, pot: 0xe3a48e, at: [4.17, 0.12, 0.84], radius: 0.06 },
+  { model: 'vase', room: 'living', kind: 'tulip', colors: [0, 2], seed: 6, height: 0.21, stems: 9, glaze: [0xfaf8f4, 0xe9e4dc], at: [5.4, 0.4, 2.85] },
+  { model: 'vase', room: 'kitchen', kind: 'rose', colors: [1, 2, 0], seed: 7, height: 0.2, stems: 8, glaze: [0xf4f2ee, 0xcfc4b5], at: [7.5, 0.68, 4.4] },
+  { model: 'vase', room: 'master', kind: 'daisy', colors: [0], seed: 8, height: 0.14, stems: 9, glaze: [0xc3d0b4, 0x9fae8d], at: [0.2, 0.5, 1.98] },
 ];
 
-// Curtains are drawn open for now; 'at' is the depth of the fabric.
+// Curtains are open at first; 'at' is the depth of the fabric.
 export const CURTAINS = [
-  { room: 'master', panels: [[0.12, 0.6], [3.2, 3.68]], y: [0.78, 2.5], at: 0.06, rod: [0.06, 3.73], color: 0xdfd3bd },
-  { room: 'living', panels: [[3.9, 4.4], [6.48, 6.92]], y: [0.02, 2.5], at: 1.32, rod: [3.87, 6.94], color: 0xe9dfcc },
-  { room: 'storage', panels: [[7.68, 7.98], [9.02, 9.32]], y: [0.75, 2.4], at: 0.06, rod: [7.66, 9.36], color: 0xaab08a },
-  { room: 'kitchen', type: 'blind', along: [4.95, 6.35], y: [1.86, 2.3], at: 9.965, drop: 1.85, color: 0xe4d8c0 },
+  { room: 'master', panels: [[0.12, 0.6], [3.2, 3.68]], y: [0.78, 2.5], at: 0.095, rod: [0.06, 3.73], color: 0xd9cdbd, sheers: [[0.58, 1.15], [2.65, 3.22]] },
+  { room: 'living', panels: [[3.9, 4.4], [6.48, 6.92]], y: [0.02, 2.5], at: 1.32, rod: [3.87, 6.94], color: 0xcfc0ad, sheers: [[5.42, 6.5]] },
+  { room: 'storage', panels: [[7.68, 7.98], [9.02, 9.32]], y: [0.75, 2.4], at: 0.095, rod: [7.66, 9.36], color: 0xe4ddd0 },
+  { room: 'kitchen', type: 'blind', along: [4.95, 6.35], y: [1.86, 2.3], at: 9.965, drop: 1.85, color: 0xf6f3ec },
 ];
 
 // Drying rack on the balcony ceiling, above head height.
@@ -136,10 +135,10 @@ export const LAUNDRY = {
   ceiling: HEIGHT,
   bars: [0.22, 0.5],
   shirts: [
-    { x: 5.05, color: 0xf4f1ea }, { x: 5.25, color: 0x7b8450 },
-    { x: 5.47, color: 0xc77a56 }, { x: 5.7, color: 0x8fa3ad },
+    { x: 5.05, color: 0xf4f1ea }, { x: 5.25, color: 0xa8b897 },
+    { x: 5.47, color: 0xe3a48e }, { x: 5.7, color: 0xa9c0cc },
   ],
-  towels: [{ x: [4.72, 5.12], color: 0xefe6d6 }, { x: [5.25, 5.55], color: 0xd9a58a }],
+  towels: [{ x: [4.72, 5.12], color: 0xf8f5ee }, { x: [5.25, 5.55], color: 0xf0c9b6 }],
 };
 
 // Splits a wall into boxes around its openings.
