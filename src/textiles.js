@@ -2,32 +2,28 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { paint } from './paint.js';
 
-const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide });
 const METAL = 0x4a4b48;
 
 function toMesh(parts) {
-  const mesh = new THREE.Mesh(mergeGeometries(parts.map((g) => (g.index ? g.toNonIndexed() : g))), material);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  return mesh;
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide });
+  return new THREE.Mesh(mergeGeometries(parts.map((g) => (g.index ? g.toNonIndexed() : g))), material);
 }
 
 const rod = (from, to, y, z, r = 0.01) => paint(
   new THREE.CylinderGeometry(r, r, to - from, 12).rotateZ(Math.PI / 2).translate((from + to) / 2, y, z), METAL);
 
-// Gathered fabric hanging in soft folds, slightly wider at the hem.
-function drape([x0, x1], [y0, y1], z, color) {
-  const width = x1 - x0;
-  const folds = Math.max(3, Math.round(width / 0.075));
-  const g = new THREE.PlaneGeometry(width, y1 - y0, folds * 8, 6);
+const PLEAT = 0.075;
+
+// Fabric in unit space: x 0..1 along the rod, y -1..0 down from it, z in meters.
+function drape(width, color) {
+  const folds = Math.max(4, Math.round(width / PLEAT));
+  const g = new THREE.PlaneGeometry(1, 1, folds * 8, 6);
   const p = g.attributes.position;
   for (let i = 0; i < p.count; i++) {
-    const t = 0.5 - p.getY(i) / (y1 - y0);
-    const phase = (p.getX(i) / width + 0.5) * folds * Math.PI * 2;
-    p.setX(i, p.getX(i) * (0.92 + 0.08 * t));
-    p.setZ(i, Math.sin(phase + Math.sin(phase * 0.37) * 0.5) * (0.018 + 0.016 * t));
+    const phase = (p.getX(i) + 0.5) * folds * Math.PI * 2;
+    const t = 0.5 - p.getY(i);
+    p.setXYZ(i, p.getX(i) + 0.5, -t, Math.sin(phase + Math.sin(phase * 0.37) * 0.5) * (0.018 + 0.016 * t));
   }
-  g.translate((x0 + x1) / 2, (y0 + y1) / 2, z);
   g.computeVertexNormals();
   return paint(g, color);
 }
@@ -45,10 +41,38 @@ function blind([z0, z1], [y0, y1], x, color) {
   return paint(g, color);
 }
 
+// Each curtain opens and closes; amount 1 is fully open.
 export function buildCurtains(items) {
-  return toMesh(items.flatMap((c) => (c.type === 'blind'
-    ? [blind(c.along, c.y, c.at, c.color)]
-    : [...c.panels.map((panel) => drape(panel, c.y, c.at, c.color)), rod(...c.rod, c.y[1] + 0.012, c.at)])));
+  return items.map((c) => {
+    const group = new THREE.Group();
+    group.name = `curtain_${c.room}`;
+    group.userData = { kind: 'curtain', label: c.type === 'blind' ? 'Blind' : 'Curtains', room: c.room };
+    const height = c.y[1] - c.y[0];
+    if (c.type === 'blind') {
+      const mesh = toMesh([blind([-(c.along[1] - c.along[0]) / 2, (c.along[1] - c.along[0]) / 2], [-height, 0], 0, c.color)]);
+      mesh.position.set(c.at, c.y[1], (c.along[0] + c.along[1]) / 2);
+      group.add(mesh);
+      group.userData.set = (open) => { mesh.scale.y = 1 + (1 - open) * c.drop; };
+    } else {
+      const middle = (c.panels[0][0] + c.panels[1][1]) / 2;
+      const panels = c.panels.map(([a, b], i) => {
+        const mesh = toMesh([drape((b - a) * 2.2, c.color)]);
+        mesh.position.set(i ? b : a, c.y[1], c.at);
+        mesh.scale.y = height;
+        group.add(mesh);
+        return { mesh, side: i ? -1 : 1, open: b - a, closed: i ? b - middle : middle - a };
+      });
+      group.add(toMesh([rod(...c.rod, c.y[1] + 0.012, c.at)]));
+      group.userData.set = (open) => {
+        for (const p of panels) {
+          p.mesh.scale.x = p.side * (p.closed + (p.open - p.closed) * open);
+          p.mesh.scale.z = 0.55 + 0.45 * open;
+        }
+      };
+    }
+    group.userData.set(1);
+    return group;
+  });
 }
 
 // T-shirt on a hanger, hanging across the bar; origin is the bar.
