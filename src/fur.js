@@ -119,7 +119,7 @@ export function growHair(body, count, thickness) {
   g.setIndex(new THREE.BufferAttribute(faceIndex, 1));
 
   const height = { value: 800 };
-  const m = patchProbe(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62, side: THREE.DoubleSide }), 0);
+  const m = patchProbe(new THREE.MeshStandardMaterial({ color: 0xeef4ff, roughness: 0.62, side: THREE.DoubleSide }), 0);
   const base = m.onBeforeCompile;
   m.onBeforeCompile = (shader, renderer) => {
     base(shader, renderer);
@@ -133,9 +133,12 @@ export function growHair(body, count, thickness) {
         float pixel = -mvPosition.z * 2.0 / (projectionMatrix[1][1] * uHeight);
         mvPosition.xyz += hairSide * sign(hair.x) * max(abs(hair.x), pixel * 0.42 * (1.0 - hair.y * 0.4));
         gl_Position = projectionMatrix * mvPosition;
-        vNormal = normalize(vNormal + hairSide * sign(hair.x) * 0.75 + hairDir * 0.25);
+        // Hairs thinner than a pixel blend into an even coat instead of speckles.
+        float far = clamp(pixel / ${(thickness * 2).toFixed(5)} * 0.12 - 0.48, 0.0, 0.75);
+        vNormal = normalize(vNormal + (hairSide * sign(hair.x) * 0.75 + hairDir * 0.25) * (1.0 - far));
         // Light barely reaches the roots.
-        vShade = hair.z * mix(0.5, 1.0, smoothstep(0.0, 0.75, hair.y));`);
+        vShade = hair.z * mix(0.5, 1.0, smoothstep(0.0, 0.75, hair.y));
+        vShade = mix(vShade, 0.94, far);`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vShade;')
       .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= vec3(vShade, vShade * 0.99, vShade * 0.97);')
@@ -155,7 +158,7 @@ export function growHair(body, count, thickness) {
     height.value = renderer.getRenderTarget()?.height ?? renderer.getDrawingBufferSize(size).y;
     // Hairs are stored in random order, so far away a part of them is enough.
     const d = eye.setFromMatrixPosition(camera.matrixWorld).distanceTo(at.setFromMatrixPosition(mesh.matrixWorld));
-    g.setDrawRange(0, Math.floor(count * THREE.MathUtils.clamp(2.6 / d, 0.3, 1)) * 9);
+    g.setDrawRange(0, Math.floor(count * THREE.MathUtils.clamp(1.8 / d, 0.2, 1)) * 9);
   };
   return mesh;
 }
