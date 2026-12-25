@@ -59,7 +59,7 @@ vec3 bakedLight(vec2 uv, vec3 normal) {
   sky *= 1.0 / sqrt(sqrt(max(dot(sky, vec3(0.33)), 0.004) * 1.4 + 0.02));
   vec3 a = expand(uLampMapA, uv) * uLampA;
   vec3 b = expand(uLampMapB, uv) * uLampB;
-  return max(sky + (a.r + a.g + a.b + b.r + b.g) * uLampColor + b.b * uDeskColor, vec3(uFill));
+  return max(sky + (a.r + a.g + a.b + b.r) * uLampColor + b.g * vec3(1.02, 0.95, 0.87) + b.b * uDeskColor, vec3(uFill));
 }
 `;
 
@@ -192,7 +192,8 @@ export class Lighting {
   exposure(brightness) {
     const s = this.state;
     const full = 0.33 / Math.max(brightness, 0.002);
-    const adapt = 0.62 - 0.2 * s.night;
-    return Math.min(6, Math.max(0.5, (1.6 - 0.35 * s.night) * (full / 1.25) ** adapt));
+    const x = 0.8 * full;
+    const adapt = (x < 1 ? 1 : 0.72) - 0.2 * s.night;
+    return Math.min(6, Math.max(0.5, (1.7 - 0.3 * s.night) * x ** adapt));
   }
 }

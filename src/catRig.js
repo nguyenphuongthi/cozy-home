@@ -101,7 +101,7 @@ export class CatRig {
       this.materials.push(m);
       return m;
     };
-    const skin = make(0xf6f1ea, 0.85);
+    const skin = make(0xdfe3ea, 0.85);
     const plain = skin.onBeforeCompile;
     skin.onBeforeCompile = (shader, renderer) => {
       plain(shader, renderer);
@@ -114,7 +114,7 @@ export class CatRig {
     };
     skin.customProgramCacheKey = () => 'skin';
     const looks = {
-      nose: make(0xd58b84, 0.5), mouth: make(0xa0756e, 0.8), rim: make(0x6d4f49, 0.5), lash: make(0x4a3834, 0.8), lid: make(0xf1ece4, 0.85), whiskers: make(0xffffff, 0.5), eye: this.eyeMaterial(anisotropy),
+      nose: make(0xd58b84, 0.5), mouth: make(0xa0756e, 0.8), rim: make(0x6d4f49, 0.5), lash: make(0x4a3834, 0.8), lid: make(0xdfe3ea, 0.85), whiskers: make(0xffffff, 0.5), eye: this.eyeMaterial(anisotropy),
     };
     this.rim = looks.rim;
     const skins = [];

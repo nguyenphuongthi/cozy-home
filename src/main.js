@@ -199,7 +199,7 @@ async function start() {
 
   const environment = new Environment(assets.skies);
   scene.add(environment.group);
-  const mirrors = quality === 'high' ? buildMirrors(apartment) : { objects: [], update() {} };
+  const mirrors = quality === 'high' ? buildMirrors(apartment, [plants, laundry, ...curtains, environment.group], cat) : { objects: [], update() {} };
   if (mirrors.objects.length) scene.add(...mirrors.objects);
 
   cat.settle(apartment);

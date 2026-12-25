@@ -27,7 +27,7 @@ export class Cat {
     this.quiet = 5;
     this.light = 1;
     this.sun = 0;
-    this.glow = 1.75;
+    this.glow = 1.35;
     this.head = new THREE.Vector3();
     this.ray = new THREE.Ray();
     this.ball = new THREE.Sphere();
@@ -64,7 +64,7 @@ export class Cat {
       if (from && to) this.light = THREE.MathUtils.clamp((this.light * from) / to, 0.2, 5);
       this.room = id;
     }
-    this.glow += ((FUR_GLOW[id] ?? 1.75) - this.glow) * (1 - Math.exp(-dt * 2));
+    this.glow += ((FUR_GLOW[id] ?? 1.35) - this.glow) * (1 - Math.exp(-dt * 2));
     this.light += (1 - this.light) * (1 - Math.exp(-dt * 2));
     for (const m of this.rig.materials) {
       m.envMap = next;
@@ -77,7 +77,7 @@ export class Cat {
     this.ray.origin.copy(this.root.position).setY(this.root.position.y + 0.15);
     this.ray.direction.copy(uniforms.uSunDir.value);
     const open = !SOLID.some((b) => this.ray.intersectsBox(b));
-    this.sun += ((open ? 0.55 : 0) - this.sun) * (1 - Math.exp(-dt * 3));
+    this.sun += ((open ? 0.4 : 0) - this.sun) * (1 - Math.exp(-dt * 3));
     for (const m of this.rig.materials) m.userData.sun.value = this.sun;
   }
 
