@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { paint } from './paint.js';
 
-const METAL = 0x4a4b48;
+const METAL = 0xcfcfcc;
 
 function toMesh(parts) {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide });
@@ -62,6 +62,16 @@ export function buildCurtains(items) {
         group.add(mesh);
         return { mesh, side: i ? -1 : 1, open: b - a, closed: i ? b - middle : middle - a };
       });
+      // Sheer curtains stay in front of the glass.
+      for (const [a, b] of c.sheers ?? []) {
+        const mesh = toMesh([drape((b - a) * 2.4, 0xffffff)]);
+        Object.assign(mesh.material, { transparent: true, opacity: 0.42, depthWrite: false });
+        mesh.position.set(a, c.y[1], c.at - 0.035);
+        mesh.scale.set(b - a, height, 0.2);
+        mesh.renderOrder = 4;
+        mesh.userData.sheer = true;
+        group.add(mesh);
+      }
       group.add(toMesh([rod(...c.rod, c.y[1] + 0.012, c.at)]));
       group.userData.set = (open) => {
         for (const p of panels) {

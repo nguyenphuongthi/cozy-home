@@ -10,6 +10,7 @@ import bmesh
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector, noise
+from mathutils.bvhtree import BVHTree
 
 args = sys.argv[sys.argv.index('--') + 1:]
 TO_BLENDER = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))
@@ -24,7 +25,7 @@ BONES = {
 }
 for s, x in (('L', 1), ('R', -1)):
     BONES[f'ear{s}'] = ('head', (x * 0.027, 0.302, 0.182), (x * 0.036, 0.342, 0.178))
-    BONES[f'lid{s}'] = ('head', (x * 0.0192, 0.2795, 0.2232), (x * 0.0192, 0.2795, 0.235))
+    BONES[f'lid{s}'] = ('head', (x * 0.0192, 0.2795, 0.2224), (x * 0.0192, 0.2795, 0.235))
     BONES[f'arm{s}'] = ('chest', (x * 0.034, 0.178, 0.112), (x * 0.036, 0.112, 0.09))
     BONES[f'fore{s}'] = (f'arm{s}', (x * 0.036, 0.112, 0.09), (x * 0.034, 0.03, 0.102))
     BONES[f'paw{s}'] = (f'fore{s}', (x * 0.034, 0.03, 0.102), (x * 0.034, 0.012, 0.135))
@@ -45,7 +46,7 @@ CAPSULES = [
     ('spine', (0, 0.19, -0.045), (0, 0.185, 0.045), 0.056, 0.057, 0.94),
     ('chest', (0, 0.185, 0.045), (0, 0.185, 0.11), 0.058, 0.053, 0.9),
     ('chest', (0, 0.178, 0.11), (0, 0.196, 0.135), 0.046, 0.042, 0.9),
-    ('neck', (0, 0.212, 0.122), (0, 0.255, 0.168), 0.04, 0.036, 0.95),
+    ('neck', (0, 0.212, 0.122), (0, 0.255, 0.168), 0.045, 0.041, 0.95),
     ('head', (0, 0.272, 0.183), (0, 0.27, 0.193), 0.0445, 0.043, 1.07),
     ('head', (0, 0.257, 0.212), (0, 0.255, 0.23), 0.024, 0.0165, 1.25),
     ('head', (0.011, 0.2545, 0.227), (0.0095, 0.2545, 0.2355), 0.0125, 0.0108, 1),
@@ -106,12 +107,12 @@ def ear(bm, x):
     for grid, inset in ((outer, 0.0), (inner, 0.0028)):
         for i in range(m + 1):
             v = i / m
-            w = 0.0178 * (1 - v ** 1.7) ** 0.85 + 0.0012 - inset * (1 - v)
+            w = 0.021 * (1 - v ** 1.45) ** 0.95 + 0.0007 - inset * (1 - v)
             row = []
             for j in range(n + 1):
                 u = j / n * 2 - 1
-                bend = 0.012 * (1 - u * u) * (1 - v * 0.7)
-                p = Vector((x * (0.0265 + 0.0125 * v + u * w * 0.95), 0.286 + 0.056 * v - 0.006 * u * (1 - v), 0.183 - bend - 0.004 * v + (inset * 1.2) + abs(u) * 0.004))
+                bend = 0.013 * (1 - u * u) * (1 - v) ** 0.8
+                p = Vector((x * (0.0275 + 0.0125 * v + u * w * 0.95), 0.285 + 0.05 * v - 0.007 * u * (1 - v), 0.183 - bend - 0.004 * v + (inset * 1.2) + abs(u) * 0.004))
                 row.append(bm.verts.new(p))
             grid.append(row)
     for grid in (outer, inner):
@@ -125,6 +126,51 @@ def ear(bm, x):
     base_o, base_i = outer[0], inner[0]
     for k in range(n):
         bm.faces.new((base_o[k], base_i[k], base_i[k + 1], base_o[k + 1]))
+
+
+EYE = 0.0108
+
+
+def eye_center(x):
+    return Vector((x * 0.0192, 0.2795, 0.2224))
+
+
+def gaze(x):
+    """Forward and slightly outward."""
+    return Matrix.Rotation(math.radians(17 * x), 3, 'Y') @ Matrix.Rotation(math.radians(-4), 3, 'X')
+
+
+def almond(x, t, grow=0.0):
+    """Direction from the eye center to the edge of the lids; grow 1 is far outside."""
+    c, k = math.cos(t), math.sin(t)
+    wide = 45 + 40 * grow
+    high = (38 if k > 0 else 32) + (45 if k > 0 else 50) * grow
+    h, v = wide * c * x, high * math.copysign(abs(k) ** (1.25 - 0.25 * grow), k)
+    tilt = math.radians(9 * x * (1 - grow))
+    h, v = math.radians(h * math.cos(tilt) - v * math.sin(tilt)), math.radians(h * math.sin(tilt) + v * math.cos(tilt))
+    return gaze(x) @ Vector((math.sin(h) * math.cos(v), math.sin(v), math.cos(h) * math.cos(v)))
+
+
+def socket(bm, x, skull):
+    """Skin around the eye: an almond opening that flows into the head."""
+    n = 36
+    middle = Vector((0, 0.27, 0.188))
+
+    def surface(p, lift):
+        d = (p - middle).normalized()
+        hit = skull.ray_cast(middle + d * 0.09, -d)[0]
+        return (hit or p) + d * lift
+    grid = []
+    for grow, reach, blend, lift in ((0, 1.03, 0, 0), (0.07, 1.07, 0, 0), (0.2, 1.1, 0.25, 0.0012), (0.42, 1.18, 0.75, 0.0009), (0.7, 1.35, 1, 0.0004), (1.0, 1.6, 1, -0.0008)):
+        ring = []
+        for i in range(n):
+            p = eye_center(x) + almond(x, 2 * math.pi * i / n, grow) * EYE * reach
+            ring.append(bm.verts.new(p.lerp(surface(p, lift), blend)))
+        grid.append(ring)
+    for a, b in zip(grid, grid[1:]):
+        for i in range(n):
+            j = (i + 1) % n
+            bm.faces.new((a[i], a[j], b[j], b[i]) if x < 0 else (a[i], b[i], b[j], a[j]))
 
 
 def segment_distance(p, a, b):
@@ -167,7 +213,12 @@ def body():
     for x in (1, -1):
         ear(bm, x)
     bm.verts.index_update()
+    lids = len(bm.verts)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    skull_tree = BVHTree.FromBMesh(bm)
+    for x in (1, -1):
+        socket(bm, x, skull_tree)
+    bm.verts.index_update()
     layer = bm.loops.layers.uv.new('UVMap')
     hair = bm.loops.layers.uv.new('Hair')
     bm.normal_update()
@@ -197,7 +248,12 @@ def body():
             elif co.z < -0.15 and co.y > 0.08:
                 length = 1.25
             if tint > 0.3:
-                length = 0.08
+                length = 0.3
+            near = min((co - eye_center(x)).length for x in (1, -1))
+            if loop.vert.index >= lids:
+                length = 0.03 if near < 0.0119 else 0.2
+            elif near < 0.019:
+                length = min(length, 0.02 if near < 0.0155 else 0.22)
             loop[hair].uv = (length / 1.25, tint)
     bm.to_mesh(ob.data)
     bm.free()
@@ -249,69 +305,58 @@ def face_parts():
     def nose(bm):
         bmesh.ops.create_uvsphere(bm, u_segments=16, v_segments=10, radius=1)
         for v in bm.verts:
-            k = 1 - 0.35 * max(0, -v.co.y)
-            v.co = Vector((v.co.x * 0.0066 * k, 0.2645 + v.co.y * 0.0042, 0.2452 + v.co.z * 0.0042))
+            k = 1 - 0.55 * max(0, -v.co.y)
+            v.co = Vector((v.co.x * 0.0058 * k, 0.2645 + v.co.y * 0.0042, 0.2452 + v.co.z * 0.0042))
     out.append(solid('nose', nose, 'head', 'nose'))
 
     def mouth(bm):
         for x in (1, -1):
             pts = [Vector((0, 0.2605, 0.2478)), Vector((0, 0.2555, 0.2474)), Vector((x * 0.004, 0.2505, 0.2459)), Vector((x * 0.009, 0.249, 0.2428)), Vector((x * 0.0145, 0.2505, 0.2375))]
             for a, b in zip(pts, pts[1:]):
-                capsule(bm, a, b, 0.0006, 0.0006, 1, 6, 2)
+                capsule(bm, a, b, 0.0004, 0.0004, 1, 6, 2)
     out.append(solid('mouth', mouth, 'head', 'mouth'))
 
     def whiskers(bm):
         for x in (1, -1):
             for k in range(5):
                 a = Vector((x * 0.0145, 0.2575 - k * 0.0018, 0.2395 - k * 0.0008))
-                b = a + Vector((x * 0.028, 0.004 - k * 0.0035, 0.002 - k * 0.002))
-                c = b + Vector((x * 0.024, -0.003 - k * 0.003, -0.008))
-                capsule(bm, a, b, 0.00035, 0.00028, 1, 5, 1)
-                capsule(bm, b, c, 0.00028, 0.0001, 1, 5, 1)
+                pts = [a + Vector((x * 0.056 * t, (0.012 - k * 0.006) * t - 0.016 * t * t, 0.004 * t - (0.014 + k * 0.002) * t * t)) for t in (i / 8 for i in range(9))]
+                for i, (p, q) in enumerate(zip(pts, pts[1:])):
+                    capsule(bm, p, q, 0.0003 * (1 - i / 9), 0.0003 * (1 - (i + 0.9) / 9), 1, 5, 1)
     out.append(solid('whiskers', whiskers, 'head', 'whiskers'))
 
     for s, x in (('L', 1), ('R', -1)):
         def eye(bm, x=x):
-            bmesh.ops.create_uvsphere(bm, u_segments=28, v_segments=18, radius=0.0108)
+            bmesh.ops.create_uvsphere(bm, u_segments=28, v_segments=18, radius=EYE)
             uv = bm.loops.layers.uv.new('UVMap')
             # Looking forward and slightly outward; uv is centered on the pupil.
-            turn = Matrix.Rotation(math.radians(17 * x), 3, 'Y') @ Matrix.Rotation(math.radians(-4), 3, 'X')
+            turn = gaze(x)
             for f in bm.faces:
                 for loop in f.loops:
                     p = loop.vert.co
                     loop[uv].uv = (0.5 + p.x / 0.0216, 0.5 + p.y / 0.0216) if p.z > 0 else (0.01, 0.01)
             for v in bm.verts:
-                v.co = turn @ v.co + Vector((x * 0.0192, 0.2795, 0.2232))
+                v.co = turn @ v.co + eye_center(x)
         out.append(solid(f'eye{s}', eye, 'head', 'eye'))
 
         def lid(bm, x=x):
             # Built closed over the eye; the runtime turns it up into the head.
-            bmesh.ops.create_uvsphere(bm, u_segments=24, v_segments=16, radius=0.0113)
+            bmesh.ops.create_uvsphere(bm, u_segments=24, v_segments=16, radius=0.01094)
             bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.z < -0.001], context='VERTS')
             for v in bm.verts:
-                v.co += Vector((x * 0.0192, 0.2795, 0.2232))
+                v.co += eye_center(x)
         out.append(solid(f'lid{s}', lid, f'lid{s}', 'lid'))
 
         def lash(bm, x=x):
-            c = Vector((x * 0.0192, 0.2795, 0.2232))
-            turn = Matrix.Rotation(math.radians(25 * x), 3, 'Y')
-            arc = []
-            for k in range(13):
-                a = math.radians(-58 + k * 58 / 6)
-                low = math.radians(-24 + 12 * abs(k - 6) / 6)
-                arc.append(c + turn @ Vector((math.sin(a) * math.cos(low), math.sin(low), math.cos(a) * math.cos(low))) * 0.0114)
+            arc = [eye_center(x) + almond(x, math.pi * (1 + k / 14)) * 0.0110 for k in range(15)]
             for a, b in zip(arc, arc[1:]):
-                capsule(bm, a, b, 0.0007, 0.0007, 1, 6, 2)
+                capsule(bm, a, b, 0.0004, 0.0004, 1, 6, 2)
         out.append(solid(f'lash{s}', lash, f'lid{s}', 'lash'))
 
         def rim(bm, x=x):
-            c, center = Vector((x * 0.0192, 0.2795, 0.2232)), Vector((0, 0.27, 0.193))
-            d = (c - center).normalized()
-            side = Vector((0, 1, 0)).cross(d).normalized()
-            up = d.cross(side)
-            ring = [c + d * 0.0062 + (side * math.cos(t) * 1.06 + up * math.sin(t)) * 0.0091 for t in (2 * math.pi * k / 24 for k in range(24))]
-            for k in range(24):
-                capsule(bm, ring[k], ring[(k + 1) % 24], 0.00065, 0.00065, 1, 6, 2)
+            ring = [eye_center(x) + almond(x, 2 * math.pi * k / 40) * EYE * 1.028 for k in range(40)]
+            for k in range(40):
+                capsule(bm, ring[k], ring[(k + 1) % 40], 0.0005, 0.0005, 1, 6, 2)
         out.append(solid(f'rim{s}', rim, 'head', 'rim'))
     return out
 

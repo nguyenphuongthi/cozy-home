@@ -126,7 +126,8 @@ def preview():
     scene = bpy.context.scene
     scene.view_settings.view_transform = 'AgX'
     scene.view_settings.exposure = 0.6
-    scene.render.resolution_x, scene.render.resolution_y = 960, 600
+    width = int(options.get('width', 960))
+    scene.render.resolution_x, scene.render.resolution_y = width, width * 5 // 8
     cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam'))
     cam.data.lens = 20
     cam.data.clip_start = 0.02

@@ -6,7 +6,7 @@ import os
 import sys
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageFilter
 
 mode, src, public = sys.argv[1:4]
 RANGE = 8.0  # must match LIGHT_RANGE in src/lighting.js
@@ -31,46 +31,65 @@ def toned(img, mean, contrast=1.0):
     return Image.fromarray((np.clip(a, 0, 1) * 255).astype(np.uint8))
 
 
-def terrazzo(size, chips, scale, seed, base, grout=0):
+def waves(size, seed, power):
+    """Seamless cloud-like noise with zero mean and unit deviation."""
     rnd = np.random.default_rng(seed)
-    big = size * 2
-    img = Image.new('RGB', (big, big), base)
-    draw = ImageDraw.Draw(img)
-    palette = ['#b9ae9c', '#efe9dd', '#a79f92', '#d3b497', '#9da085', '#c9c3b7', '#8f8a80']
-    for _ in range(chips):
-        cx, cy = rnd.uniform(0, big, 2)
-        r = scale * rnd.uniform(0.3, 1) ** 1.6 * 2
-        n = rnd.integers(5, 8)
-        angles = np.sort(rnd.uniform(0, 2 * np.pi, n))
-        radii = r * rnd.uniform(0.6, 1, n)
-        color = palette[rnd.integers(len(palette))]
-        for ox in (-big, 0, big):
-            for oy in (-big, 0, big):
-                if -r < cx + ox < big + r and -r < cy + oy < big + r:
-                    draw.polygon([(cx + ox + np.cos(a) * q, cy + oy + np.sin(a) * q) for a, q in zip(angles, radii)], fill=color)
-    if grout:
-        for k in range(0, 2):
-            p = k * big // 2
-            draw.rectangle((p - grout, 0, p + grout, big), fill='#a8a498')
-            draw.rectangle((0, p - grout, big, p + grout), fill='#a8a498')
-        draw.rectangle((big - grout, 0, big, big), fill='#a8a498')
-        draw.rectangle((0, big - grout, big, big), fill='#a8a498')
-    return img.resize((size, size), Image.LANCZOS).filter(ImageFilter.GaussianBlur(0.4))
+    f = np.fft.fftfreq(size) * size
+    d = np.hypot(*np.meshgrid(f, f))
+    d[0, 0] = 1
+    spectrum = np.exp(2j * np.pi * rnd.random((size, size))) / d ** power
+    spectrum[0, 0] = 0
+    n = np.fft.ifft2(spectrum).real
+    return n / n.std()
+
+
+def marble(size, seed, tiles=0):
+    """White stone with soft gray veins; optional square tiles with thin joints."""
+    def slab(k):
+        big = waves(size, seed + k, 2.0)
+        fine = waves(size, seed + k + 50, 1.6)
+        veins = np.exp(-np.abs(big + fine * 0.13) / 0.035) * np.clip(0.45 + waves(size, seed + k + 90, 2.2) * 0.4, 0, 1)
+        thin = np.exp(-np.abs(waves(size, seed + k + 20, 1.9) + fine * 0.1 - 0.5) / 0.014) * 0.35
+        return 0.955 - 0.018 * np.clip(waves(size, seed + k + 70, 2.4), -2, 2) - 0.19 * veins - 0.09 * thin
+    if tiles:
+        n = size // tiles
+        g = np.concatenate([np.concatenate([slab(i * 3 + j)[:n, :n] for i in range(tiles)], 1) for j in range(tiles)], 0)
+        for k in range(tiles):
+            g[k * n:k * n + 2] = 0.8
+            g[:, k * n:k * n + 2] = 0.8
+    else:
+        g = slab(0)
+    rgb = np.stack([g, g * 0.995, g * 0.985], -1)
+    return Image.fromarray((np.clip(rgb, 0, 1) * 255).astype(np.uint8))
+
+
+def louvers(size=256, slats=8):
+    """Color and normal map of horizontal slats; the texture v axis points up."""
+    t = (np.arange(size)[::-1] + 0.5) / size * slats % 1  # 0 at the lower edge of a slat
+    shade = np.where(t > 0.86, 0.66 + 0.2 * np.abs(t - 0.93) / 0.07, 0.985 - 0.07 * t)
+    color = np.repeat((shade * 255).astype(np.uint8)[:, None], size, 1)
+    slope = np.where(t > 0.86, -0.5, np.where(t < 0.08, -0.45, 0.3))
+    n = np.stack([np.zeros(size), slope, np.sqrt(1 - slope ** 2)], -1) * 0.5 + 0.5
+    normal = np.repeat((n * 255).astype(np.uint8)[:, None], size, 1)
+    return Image.fromarray(color).convert('RGB'), Image.fromarray(normal)
 
 
 def textures():
-    save(toned(load('laminate_floor_02_diff'), '#c6a681', 1.0), 'textures/laminate_floor_02.webp')
+    save(toned(load('laminate_floor_02_diff'), '#c4a88b', 1.35), 'textures/laminate_floor_02.webp')
     save(load('laminate_floor_02_nor'), 'textures/laminate_floor_02_nor.webp', 90)
-    save(toned(load('oak_veneer_02_diff'), '#cfae88', 1.25), 'textures/oak_veneer_02.webp')
+    save(toned(load('oak_veneer_02_diff'), '#a38060', 1.7), 'textures/oak_veneer_02.webp')
     linen = np.asarray(load('rough_linen_diff', 512).convert('L'), np.float32)
     linen = np.clip(0.9 + (linen - linen.mean()) / 255 * 1.4, 0, 1)
     save(Image.fromarray((linen * 255).astype(np.uint8)).convert('RGB'), 'textures/linen_gray.webp')
     for name in ('rough_linen', 'wool_boucle', 'knitted_fleece', 'white_stucco'):
         save(load(name + '_nor', 512), f'textures/{name}_nor.webp', 90)
-    save(toned(load('long_white_tiles_diff'), '#e4dfd3', 0.8), 'textures/wall_tile.webp')
+    save(toned(load('long_white_tiles_diff'), '#f1f0ec', 0.7), 'textures/wall_tile.webp')
     save(load('long_white_tiles_nor'), 'textures/wall_tile_nor.webp', 90)
-    save(terrazzo(1024, 2600, 11, 3, '#d9d5ca', 3), 'textures/terrazzo.webp')
-    save(terrazzo(512, 1500, 4, 5, '#e7e2d7'), 'textures/terrazzo_fine.webp')
+    save(marble(1024, 3, 2), 'textures/marble_tiles.webp', 90)
+    save(marble(1024, 31), 'textures/marble.webp', 90)
+    color, normal = louvers()
+    save(color, 'textures/louver.webp', 92)
+    save(normal, 'textures/louver_nor.webp', 95)
     plant = os.path.join(src, 'plant', 'textures')
     for part, name in (('leaves', 'plant_leaves'), ('pot', 'plant_pot')):
         img = Image.open(os.path.join(plant, f'potted_plant_02_{part}_diff_1k.jpg')).convert('RGB').resize((512, 512), Image.LANCZOS)

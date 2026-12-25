@@ -20,13 +20,14 @@ export class Cat {
   constructor(gltf, quality) {
     this.nav = new Nav(catColliders(FURNITURE, WALLS.flatMap(wallBoxes)));
     this.brain = new CatBrain(this.nav);
-    this.rig = new CatRig(gltf, { shells: quality === 'high' ? 14 : 0, anisotropy: quality === 'high' ? 8 : 2 });
+    this.rig = new CatRig(gltf, { hairs: quality === 'high' ? 80000 : 16000, anisotropy: quality === 'high' ? 8 : 2 });
     this.root = this.rig.root;
     this.floor = 0;
     this.chew = 0;
+    this.quiet = 5;
     this.light = 1;
     this.sun = 0;
-    this.glow = 1.75;
+    this.glow = 1.35;
     this.head = new THREE.Vector3();
     this.ray = new THREE.Ray();
     this.ball = new THREE.Sphere();
@@ -63,7 +64,7 @@ export class Cat {
       if (from && to) this.light = THREE.MathUtils.clamp((this.light * from) / to, 0.2, 5);
       this.room = id;
     }
-    this.glow += ((FUR_GLOW[id] ?? 1.75) - this.glow) * (1 - Math.exp(-dt * 2));
+    this.glow += ((FUR_GLOW[id] ?? 1.35) - this.glow) * (1 - Math.exp(-dt * 2));
     this.light += (1 - this.light) * (1 - Math.exp(-dt * 2));
     for (const m of this.rig.materials) {
       m.envMap = next;
@@ -76,7 +77,7 @@ export class Cat {
     this.ray.origin.copy(this.root.position).setY(this.root.position.y + 0.15);
     this.ray.direction.copy(uniforms.uSunDir.value);
     const open = !SOLID.some((b) => this.ray.intersectsBox(b));
-    this.sun += ((open ? 0.55 : 0) - this.sun) * (1 - Math.exp(-dt * 3));
+    this.sun += ((open ? 0.4 : 0) - this.sun) * (1 - Math.exp(-dt * 3));
     for (const m of this.rig.materials) m.userData.sun.value = this.sun;
   }
 
@@ -93,9 +94,12 @@ export class Cat {
     this.sunbathe(dt);
 
     this.head.copy(this.rig.world.head.p).applyAxisAngle(new THREE.Vector3(0, 1, 0), state.heading).add(this.root.position);
-    for (const e of b.events) sound[e]?.(this.head);
-    const content = b.pose === 'rub' ? 1 : ['sleep', 'knead', 'loaf'].includes(b.pose) ? 0.45 : 0;
-    sound.purr(this.head, near < 3 ? content : 0);
+    for (const e of b.events.splice(0)) sound[e]?.(this.head); // also those sent between frames
+    // Company makes it talkative.
+    if (near < 3.5 && ['sit', 'rub', 'stand'].includes(b.pose) && (this.quiet -= dt) < 0) {
+      this.quiet = 14 + Math.random() * 22;
+      sound.meow(this.head, { gain: 0.42 });
+    }
     if (b.pose === 'eat' && (this.chew -= dt) < 0) {
       this.chew = 0.16 + Math.random() * 0.2;
       sound.crunch(this.head);

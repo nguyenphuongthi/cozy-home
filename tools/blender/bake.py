@@ -42,7 +42,7 @@ def split_exterior():
     for ob in [o for o in bpy.data.objects if o.type == 'MESH' and o['mat'] == 'wall']:
         pts = [flip @ ob.matrix_world @ v.co for v in ob.data.vertices]
         walls.append([(min(p[i] for p in pts), max(p[i] for p in pts)) for i in range(3)])
-    for ob in [o for o in bpy.data.objects if o.type == 'MESH' and o['atlas'] == 'arch' and o['mat'] in ('wall', 'ceiling', 'floorOak', 'floorTile', 'deck')]:
+    for ob in [o for o in bpy.data.objects if o.type == 'MESH' and o['atlas'] == 'arch' and o['mat'] in ('wall', 'ceiling', 'floorWood', 'floorStone', 'floorTile', 'deck')]:
         bm = bmesh.new()
         bm.from_mesh(ob.data)
         hidden, outside = [], []
@@ -120,7 +120,20 @@ def join(atlas):
     bpy.ops.object.join()
     ob = bpy.context.view_layer.objects.active
     ob.name = 'joined_' + atlas
+    drop_slivers(ob)
     return ob
+
+
+def drop_slivers(ob):
+    """Deletes faces without area: their light map charts would cover everything else."""
+    import bmesh
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    empty = [f for f in bm.faces if f.calc_area() < 1e-9]
+    print('SLIVERS', ob.name, len(empty), 'of', len(bm.faces))
+    bmesh.ops.delete(bm, geom=empty, context='FACES')
+    bm.to_mesh(ob.data)
+    bm.free()
 
 
 def light_uv(ob, margin):
@@ -139,6 +152,44 @@ def light_uv(ob, margin):
     uv = np.empty(len(ob.data.loops) * 2, np.float32)
     ob.data.uv_layers['LightMap'].uv.foreach_get('vector', uv)
     print('UV range', ob.name, uv.min(), uv.max())
+
+
+def split_movers(ob):
+    """Doors, drawers and lids get their own object, so they leave no shadow on what they cover."""
+    slots = {i for i, m in enumerate(ob.data.materials) if kit.PARTS.get(m.name.split('|')[2], {'extras': {}})['extras'].get('kind') in ('hinge', 'slide')}
+    bpy.ops.object.select_all(action='DESELECT')
+    ob.select_set(True)
+    bpy.context.view_layer.objects.active = ob
+    bpy.ops.object.mode_set(mode='EDIT')
+    bpy.ops.mesh.select_all(action='DESELECT')
+    bpy.ops.object.mode_set(mode='OBJECT')
+    for p in ob.data.polygons:
+        p.select = p.material_index in slots
+    bpy.ops.object.mode_set(mode='EDIT')
+    bpy.ops.mesh.separate(type='SELECTED')
+    bpy.ops.object.mode_set(mode='OBJECT')
+    other = next(o for o in bpy.context.selected_objects if o != ob)
+    other.name = ob.name + '_movers'
+    for o in (ob, other):  # separating may change the active layer, which is the one baked
+        o.data.uv_layers.active = o.data.uv_layers['LightMap']
+    return other
+
+
+def swing(ob, amount):
+    """Turns room doors half way, where both faces catch light. Call with -amount to undo."""
+    from mathutils import Matrix
+    done = set()
+    for p in ob.data.polygons:
+        extras = kit.PARTS[ob.data.materials[p.material_index].name.split('|')[2]]
+        if not extras['extras'].get('door'):
+            continue
+        pivot = kit.TO_BLENDER @ extras['pivot']
+        turn = Matrix.Translation(pivot) @ Matrix.Rotation(math.radians(extras['extras']['angle'] * amount), 4, 'Z') @ Matrix.Translation(-pivot)
+        for v in p.vertices:
+            if v not in done:
+                done.add(v)
+                ob.data.vertices[v].co = turn @ ob.data.vertices[v].co
+    ob.data.update()
 
 
 def clipped_sky(path, limit, out):
@@ -216,6 +267,7 @@ def run(out_dir, options, use_gpu, set_world, add_sun, add_lamps):
     joined = {a: join(a) for a in ('arch', 'props', 'none')}
     light_uv(joined['arch'], 0.0028)
     light_uv(joined['props'], 0.0011)
+    movers = {a: split_movers(joined[a]) for a in ('arch', 'props')}
     use_gpu(samples)
     scene = bpy.context.scene
     scene.cycles.use_denoising = False
@@ -254,11 +306,17 @@ def run(out_dir, options, use_gpu, set_world, add_sun, add_lamps):
             img.colorspace_settings.name = 'Non-Color'
             for _, _, tex, _ in MATS.values():
                 tex.image = img
-            ob = joined[atlas]
-            bpy.ops.object.select_all(action='DESELECT')
-            ob.select_set(True)
-            bpy.context.view_layer.objects.active = ob
-            bpy.ops.object.bake(type='DIFFUSE', pass_filter={'DIRECT', 'INDIRECT'}, margin=scene.render.bake.margin)
+            for ob, clear in ((joined[atlas], True), (movers[atlas], False)):
+                for m in movers.values():
+                    m.hide_render = clear
+                if not clear:
+                    swing(ob, 0.5)
+                bpy.ops.object.select_all(action='DESELECT')
+                ob.select_set(True)
+                bpy.context.view_layer.objects.active = ob
+                bpy.ops.object.bake(type='DIFFUSE', pass_filter={'DIRECT', 'INDIRECT'}, margin=scene.render.bake.margin, use_clear=clear)
+                if not clear:
+                    swing(ob, -0.5)
             px = np.empty(size * size * 4, np.float32)
             img.pixels.foreach_get(px)
             np.save(os.path.join(out_dir, f'{name}_{atlas}_raw.npy'), px.reshape(size, size, 4)[::-1, :, :3].astype(np.float16))
@@ -267,6 +325,7 @@ def run(out_dir, options, use_gpu, set_world, add_sun, add_lamps):
             print('BAKED', name, atlas, float(px.max()), flush=True)
         for ob in extra:
             bpy.data.objects.remove(ob)
+    joined.update({a + '_movers': m for a, m in movers.items()})
     export(joined, os.path.join(out_dir, 'apartment.glb'))
 
 

@@ -121,7 +121,7 @@ export class Apartment {
       o.material = this.material(mat, room, atlas, part);
       o.renderOrder = o.material.transparent ? 2 : 0;
       this.byRoom[room]?.push(o);
-      if (mat === 'ceiling' || (part && part.name.startsWith('lamp_') && part.position.y > 2.4)) this.hiddenFromAbove.push(o);
+      if (mat === 'ceiling' || (part && (part.name.startsWith('lamp_') || part.name === 'ceiling_fan') && part.position.y > 2.4)) this.hiddenFromAbove.push(o);
     });
   }
 
@@ -134,7 +134,8 @@ export class Apartment {
   material(mat, room, atlas, part) {
     const glows = mat in GLOWS;
     const own = glows || ['screen', 'monitor', 'mirror'].includes(mat);
-    const key = `${mat}|${room}|${atlas}|${own ? part?.name : ''}`;
+    const moves = ['hinge', 'slide'].includes(part?.userData.kind);
+    const key = `${mat}|${room}|${atlas}|${own ? part?.name : ''}|${moves}`;
     if (this.materials.has(key)) return this.materials.get(key);
     const s = SPEC[mat] ?? { color: '#cccccc' };
     const m = new THREE.MeshStandardMaterial({ color: s.color, roughness: s.rough ?? 0.8, metalness: s.metal ?? 0 });
@@ -157,8 +158,8 @@ export class Apartment {
     }
     if (atlas === 'none') {
       patchProbe(m, mat === 'exterior' ? 1 : 0);
-      if (mat.startsWith('fridge')) m.emissive.set(s.color).multiplyScalar(mat === 'fridgeInside' ? 0.28 : 1);
-    } else patchBaked(m, this.assets.lights[atlas]);
+      if (mat.startsWith('fridge')) m.emissive.set(s.color).multiplyScalar(mat === 'fridgeInside' ? 0.12 : 1);
+    } else patchBaked(m, this.assets.lights[atlas], moves);
     if (glows) {
       m.emissive.set('#ffd9a8');
       m.emissiveIntensity = 0;
@@ -172,10 +173,10 @@ export class Apartment {
   }
 
   // Registers generated objects so they receive the room probe too.
-  adopt(object, room, sun = 0) {
+  adopt(object, room, sun = 0, cloth = false) {
     object.traverse((o) => {
       if (!o.isMesh) return;
-      patchProbe(o.material, sun);
+      patchProbe(o.material, o.userData.sheer ? sun * 2.5 : sun, cloth);
       this.probed.push({ material: o.material, room });
     });
   }
@@ -194,6 +195,7 @@ export class Probes {
     this.apartment = apartment;
     this.pmrem = new THREE.PMREMGenerator(renderer);
     this.queue = [];
+    this.face = 0;
     this.current = {};
     this.target = new THREE.WebGLCubeRenderTarget(size, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
     this.camera = new THREE.CubeCamera(0.05, 900, this.target);
@@ -205,7 +207,9 @@ export class Probes {
   refresh(first, all = true) {
     const ids = all ? ROOMS.map((r) => r.id) : [first];
     ids.sort((a, b) => (b === first) - (a === first));
-    this.queue = [...new Set([...ids, ...this.queue])];
+    // A room that is half captured stays in front.
+    const started = this.face ? [this.queue[0]] : [];
+    this.queue = [...new Set([...started, ...ids, ...this.queue])];
   }
 
   // Reads a grid of samples from every face without stalling the frame.
@@ -223,19 +227,39 @@ export class Probes {
     this.brightness[id] = Math.exp(sum / count);
   }
 
+  get busy() {
+    return this.queue.length > 0;
+  }
+
+  // Renders one cube face per call, so refreshing never costs a whole frame.
   step() {
-    const id = this.queue.shift();
+    const id = this.queue[0];
     if (!id) return false;
     const r = ROOMS.find((room) => room.id === id);
-    this.camera.position.set((r.x[0] + r.x[1]) / 2, PROBE_HEIGHT, (r.z[0] + r.z[1]) / 2);
-    if (id === 'storage') this.camera.position.set(8.4, PROBE_HEIGHT, 2.4);
+    if (!this.face) {
+      this.face = 0;
+      this.camera.position.set((r.x[0] + r.x[1]) / 2, PROBE_HEIGHT, (r.z[0] + r.z[1]) / 2);
+      if (id === 'storage') this.camera.position.set(8.4, PROBE_HEIGHT, 2.4);
+      this.camera.updateMatrixWorld(true);
+      if (this.camera.coordinateSystem !== this.renderer.coordinateSystem) {
+        this.camera.coordinateSystem = this.renderer.coordinateSystem;
+        this.camera.updateCoordinateSystem();
+      }
+    }
     const tone = this.renderer.toneMapping;
     this.renderer.toneMapping = THREE.NoToneMapping;
     const visible = this.hidden.map((o) => [o, o.visible]);
     for (const [o] of visible) o.visible = false;
-    this.camera.update(this.renderer, this.scene);
+    this.target.texture.generateMipmaps = this.face === 5;
+    this.renderer.setRenderTarget(this.target, this.face);
+    this.renderer.render(this.scene, this.camera.children[this.face]);
+    this.renderer.setRenderTarget(null);
     for (const [o, v] of visible) o.visible = v;
     this.renderer.toneMapping = tone;
+    if (++this.face < 6) return true;
+
+    this.face = 0;
+    this.queue.shift();
     this.measure(id);
     const next = this.pmrem.fromCubemap(this.target.texture);
     for (const p of this.apartment.probed) if (p.room === id) p.material.envMap = next.texture;

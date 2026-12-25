@@ -3,29 +3,60 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="description" content="Walk through a cozy 70 m² apartment shared by one person and a white cat." />
+    <meta name="theme-color" content="#fbfaf7" />
     <title>Cozy Home</title>
-    <link rel="icon" href="data:," />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
     <canvas id="scene" aria-label="3D apartment"></canvas>
-    <div id="room" aria-live="polite" hidden></div>
-    <button id="menu" type="button" hidden>Settings</button>
-    <div id="dot" hidden></div>
+    <div id="fade"></div>
+
+    <div id="hud" hidden>
+      <div id="room" aria-live="polite"></div>
+      <svg id="map" aria-label="Floor plan"></svg>
+      <div id="prompt" hidden></div>
+      <div id="dot"></div>
+      <div id="caption" hidden></div>
+      <button id="menu" type="button">Menu</button>
+      <button id="leave" type="button" hidden>Back to walking</button>
+    </div>
     <div id="stick" hidden><div id="knob"></div></div>
+    <div id="toast" role="status" hidden></div>
+    <article id="card" hidden>
+      <h2></h2>
+      <p></p>
+    </article>
 
     <main id="intro">
       <h1>Cozy Home</h1>
-      <p>A 70 m² apartment, one person and a white cat.</p>
-      <label class="row" for="height">Eye height <output id="height-value" for="height"></output></label>
-      <input id="height" type="range" step="0.05" />
-      <label class="row" for="quality">Graphics
-        <select id="quality"><option value="high">High</option><option value="low">Light</option></select>
-      </label>
+      <p id="lead">A 70 m² apartment, one person and a white cat.</p>
       <p id="loading">Preparing the apartment <progress id="progress" max="1" value="0"></progress></p>
       <button id="enter" type="button" disabled>Come in</button>
-      <p class="help desktop"><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> to walk, mouse to look, wheel to change eye height, hold <kbd>Shift</kbd> to go faster, <kbd>Esc</kbd> to stop</p>
-      <p class="help touch">Drag on the left half to walk, swipe on the right half to look</p>
+
+      <section id="tools" aria-label="Things to do" hidden>
+        <button type="button" data-do="time"><kbd>T</kbd><span>Time: automatic</span></button>
+        <button type="button" data-do="rain"><kbd>R</kbd><span>Rain</span></button>
+        <button type="button" data-do="laser"><kbd>L</kbd><span>Laser for the cat</span></button>
+        <button type="button" data-do="sound"><kbd>N</kbd><span>Sound: on</span></button>
+        <button type="button" data-do="top"><kbd>V</kbd><span>View from above</span></button>
+        <button type="button" data-do="tour"><kbd>G</kbd><span>Guided tour</span></button>
+        <button type="button" data-do="photo"><kbd>P</kbd><span>Take a photo</span></button>
+        <button type="button" data-do="cat"><kbd>C</kbd><span>Cat's eyes</span></button>
+      </section>
+      <p id="hunt" hidden></p>
+
+      <details id="settings">
+        <summary>Settings and controls</summary>
+        <label class="row" for="height">Eye height <output id="height-value" for="height"></output></label>
+        <input id="height" type="range" step="0.05" />
+        <label class="row" for="quality">Graphics
+          <select id="quality"><option value="high">High</option><option value="low">Light</option></select>
+        </label>
+        <p class="help desktop"><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> to walk, mouse to look, click or <kbd>E</kbd> to use things. Hold <kbd>Shift</kbd> to go faster, wheel to change eye height, <kbd>1</kbd>–<kbd>7</kbd> to jump to a room, <kbd>Esc</kbd> for this menu.</p>
+        <p class="help touch">Drag on the left half to walk, swipe on the right half to look, tap things to use them. Tap a room on the floor plan to jump there.</p>
+      </details>
     </main>
     <script type="module" src="/src/main.js"></script>
   </body>

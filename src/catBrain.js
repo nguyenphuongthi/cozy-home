@@ -128,12 +128,15 @@ export class CatBrain {
       [0.6, () => [...this.goTo('bath'), hold('sit', 4, 8)]],
       [1, () => [...this.goTo('storage'), hold('sit', 4, 8)]],
     ];
-    let pick = this.random() * options.reduce((s, [w]) => s + w, 0);
-    for (const [w, make] of options) {
-      pick -= w;
-      if (pick <= 0) return make();
+    // Draw again when a closed door is in the way.
+    for (let tries = 0; tries < 6; tries++) {
+      let pick = this.random() * options.reduce((s, [w]) => s + w, 0);
+      const steps = (options.find(([w]) => (pick -= w) <= 0) ?? options[0])[1]();
+      const goal = steps.find((s) => s.type === 'go');
+      const from = this.perch ? { x: this.spots[this.perch].at[0], z: this.spots[this.perch].at[1] } : this;
+      if (!goal || this.nav.path(from, goal)) return steps;
     }
-    return options[0][1]();
+    return [hold('sit', 4, 8), hold('lick', 5, 9)];
   }
 
   // The body needs space before it can turn around.
@@ -180,7 +183,6 @@ export class CatBrain {
   }
 
   update(dt, ctx) {
-    this.events.length = 0;
     this.greeted += dt;
     const { visitor, laser } = ctx;
     const near = visitor ? Math.hypot(visitor.x - this.x, visitor.z - this.z) : 9;
