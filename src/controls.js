@@ -25,10 +25,16 @@ export class Controls {
     this.stickInput = [0, 0];
     this.pointers = new Map();
     this.onTap = null; // called with screen coordinates
+    this.onDrag = null;
+    this.onPinch = null;
+    this.frozen = false; // other views use the same pointers without walking
+    this.touched = false;
+    this.lastStep = 0;
 
     addEventListener('keydown', (e) => {
       if (!this.active || !(e.code in KEYS || e.code.startsWith('Shift'))) return;
       this.keys.add(e.code);
+      if (e.code in KEYS) this.touched = true;
       e.preventDefault();
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
@@ -57,7 +63,7 @@ export class Controls {
     // Capturing is neither possible nor needed while the pointer is locked.
     if (document.pointerLockElement !== this.canvas) this.canvas.setPointerCapture(e.pointerId);
     const stickTaken = [...this.pointers.values()].some((p) => p.role === 'stick');
-    const role = e.pointerType !== 'mouse' && e.clientX < innerWidth / 2 && !stickTaken ? 'stick' : 'look';
+    const role = e.pointerType !== 'mouse' && !this.frozen && e.clientX < innerWidth / 2 && !stickTaken ? 'stick' : 'look';
     this.pointers.set(e.pointerId, { role, x: e.clientX, y: e.clientY, tap: { x: e.clientX, y: e.clientY, time: performance.now() } });
     if (role === 'stick') {
       this.stick.style.left = `${e.clientX}px`;
@@ -70,14 +76,24 @@ export class Controls {
   onMove(e) {
     if (!this.active) return;
     if (document.pointerLockElement === this.canvas) {
-      this.look(e.movementX, e.movementY, 0.0022);
+      if (!this.frozen) this.look(e.movementX, e.movementY, 0.0022);
       return;
     }
     const p = this.pointers.get(e.pointerId);
     if (!p) return;
     const dx = e.clientX - p.x;
     const dy = e.clientY - p.y;
-    if (p.role === 'stick') {
+    if (Math.hypot(dx, dy) > 8) this.touched = true;
+    if (this.frozen) {
+      if (this.pointers.size === 2) {
+        const [other] = [...this.pointers.values()].filter((q) => q !== p);
+        const before = Math.hypot(p.x - other.x, p.y - other.y);
+        const after = Math.hypot(e.clientX - other.x, e.clientY - other.y);
+        this.onPinch?.((before - after) / 260);
+      } else this.onDrag?.(dx, dy);
+      p.x = e.clientX;
+      p.y = e.clientY;
+    } else if (p.role === 'stick') {
       const k = Math.min(1, STICK_RADIUS / (Math.hypot(dx, dy) || 1));
       this.stickInput = [(dx * k) / STICK_RADIUS, (-dy * k) / STICK_RADIUS];
       this.stick.firstElementChild.style.transform = `translate(${dx * k}px, ${dy * k}px)`;
@@ -111,7 +127,7 @@ export class Controls {
         forward += KEYS[code][1];
       } else speed = FAST;
     }
-    const scale = (this.active ? speed : 0) / Math.max(1, Math.hypot(right, forward));
+    const scale = (this.active && !this.frozen ? speed : 0) / Math.max(1, Math.hypot(right, forward));
     const sin = Math.sin(this.yaw);
     const cos = Math.cos(this.yaw);
     const ease = 1 - Math.exp(-dt * 12);

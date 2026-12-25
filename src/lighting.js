@@ -6,13 +6,14 @@ const LIGHT_RANGE = 8;
 
 export const LAMP_GROUPS = ['master', 'living', 'kitchen', 'storage', 'bath', 'desk'];
 
-const LAMP_COLOR = new THREE.Color(1, 0.76, 0.5);
+const LAMP_COLOR = new THREE.Color(1, 0.85, 0.68);
 const DESK_COLOR = new THREE.Color(0.95, 0.92, 0.88);
 
 // Shared by every material, so changing the light never recompiles shaders.
 export const uniforms = {
   uSky: { value: new THREE.Vector3(1, 0, 0) },
   uSkyTint: { value: new THREE.Color(1, 1, 1) },
+  uFill: { value: 0 }, // least light on any surface, for the view from above
   uAmbientTint: { value: new THREE.Color(0.2, 0.25, 0.4) },
   uLampA: { value: new THREE.Vector3() },
   uLampB: { value: new THREE.Vector3() },
@@ -26,6 +27,7 @@ export const uniforms = {
 
 const HEAD = /* glsl */ `
 uniform vec3 uSky, uSkyTint, uAmbientTint, uLampA, uLampB, uLampColor, uDeskColor, uSunDir, uSunColor;
+uniform float uFill;
 uniform vec4 uRoomBox[${ROOMS.length}];
 uniform float uRoomSky[${ROOMS.length}];
 varying vec3 vRoomPos;
@@ -57,7 +59,7 @@ vec3 bakedLight(vec2 uv, vec3 normal) {
   sky *= 1.0 / sqrt(sqrt(max(dot(sky, vec3(0.33)), 0.004) * 1.4 + 0.02));
   vec3 a = expand(uLampMapA, uv) * uLampA;
   vec3 b = expand(uLampMapB, uv) * uLampB;
-  return sky + (a.r + a.g + a.b + b.r + b.g) * uLampColor + b.b * uDeskColor;
+  return max(sky + (a.r + a.g + a.b + b.r + b.g) * uLampColor + b.b * uDeskColor, vec3(uFill));
 }
 `;
 
@@ -65,7 +67,8 @@ const ROOM_POS = `#include <worldpos_vertex>
 vRoomPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`;
 
 // Baked materials: diffuse light from the light maps, reflections from the room probe.
-export function patchBaked(material, maps) {
+// 'moves' marks doors and drawers: their hidden sides were baked in the dark.
+export function patchBaked(material, maps, moves = false) {
   material.lightMap = maps.sky;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms, {
@@ -78,20 +81,21 @@ export function patchBaked(material, maps) {
       .replace('#include <lights_fragment_maps>', /* glsl */ `
         vec3 roomNormal = inverseTransformDirection(nonPerturbedNormal, viewMatrix);
         vec3 baked = bakedLight(vLightMapUv, roomNormal);
-        irradiance += baked * PI;
         #ifdef USE_ENVMAP
+          ${moves ? 'baked = max(baked, getIBLIrradiance(geometryNormal) * 0.62 / PI);' : ''}
           // Dim reflections where little light arrives.
           float seen = dot(baked, vec3(0.33));
           radiance += getIBLRadiance(geometryViewDir, geometryNormal, material.roughness) * clamp(0.25 + seen * 4.0, 0.0, 1.0);
         #endif
+        irradiance += baked * PI;
       `);
   };
-  material.customProgramCacheKey = () => 'baked';
+  material.customProgramCacheKey = () => (moves ? 'baked-moves' : 'baked');
   return material;
 }
 
 // Moving or generated objects: light from the room probe plus an optional sun term.
-export function patchProbe(material, sun = 0) {
+export function patchProbe(material, sun = 0, cloth = false) {
   const amount = (material.userData.sun = { value: sun });
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms, { uSunAmount: amount });
@@ -100,9 +104,9 @@ export function patchProbe(material, sun = 0) {
         uniform float uSunAmount; uniform vec3 uSunDir, uSunColor;`)
       .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
         vec3 worldNormal = inverseTransformDirection(geometryNormal, viewMatrix);
-        irradiance += uSunColor * uSunAmount * max(0.0, dot(worldNormal, uSunDir)) * PI;`);
+        irradiance += uSunColor * uSunAmount * ${cloth ? 'abs' : 'max'}(${cloth ? '' : '0.0, '}dot(worldNormal, uSunDir)) * PI;`);
   };
-  material.customProgramCacheKey = () => 'probe';
+  material.customProgramCacheKey = () => (cloth ? 'cloth' : 'probe');
   return material;
 }
 
@@ -139,6 +143,10 @@ export class Lighting {
     this.apply();
   }
 
+  set fill(amount) {
+    uniforms.uFill.value = amount;
+  }
+
   setLamp(group, on) {
     this.lamps[group].on = on;
   }
@@ -159,7 +167,7 @@ export class Lighting {
       .add(new THREE.Color(1, 0.5, 0.22).multiplyScalar(s.sunsetLight * 1.1));
     uniforms.uSunDir.value.set(0.35, 0.55, -0.8).multiplyScalar(s.day + 0.001)
       .add(new THREE.Vector3(0.42, 0.2, -0.86).multiplyScalar(s.sunset)).normalize();
-    ROOMS.forEach((r, i) => { uniforms.uRoomSky.value[i] = 0.12 + 0.88 * this.curtains[r.id]; });
+    ROOMS.forEach((r, i) => { uniforms.uRoomSky.value[i] = 0.28 + 0.72 * this.curtains[r.id]; });
   }
 
   // Returns true while the light is still changing.
@@ -183,8 +191,8 @@ export class Lighting {
   // Exposure for a scene brightness, like an eye that adapts only part of the way.
   exposure(brightness) {
     const s = this.state;
-    const full = 0.26 / Math.max(brightness, 0.002);
-    const adapt = 0.55 - 0.13 * s.night;
-    return Math.min(4.2, Math.max(0.5, 1.25 * (full / 1.25) ** adapt));
+    const full = 0.33 / Math.max(brightness, 0.002);
+    const adapt = 0.62 - 0.2 * s.night;
+    return Math.min(6, Math.max(0.5, (1.6 - 0.35 * s.night) * (full / 1.25) ** adapt));
   }
 }
